@@ -11,14 +11,28 @@ services:
         value: prod
       - key: PORT
         value: 10000
-      - key: SPRING_DATASOURCE_URL
+      - key: DATABASE_URL
         sync: false
-      - key: SPRING_DATASOURCE_USERNAME
-        sync: false
-      - key: SPRING_DATASOURCE_PASSWORD
+      - key: DATABASE_URL_UNPOOLED
         sync: false
       - key: JWT_SECRET
         generateValue: true
       - key: CORS_ALLOWED_ORIGINS
+        value: https://subtrack.suyogshelke0004.workers.dev,https://subtrack.pages.dev,https://*-subtrack.suyogshelke0004.workers.dev
+      - key: AWS_ENDPOINT_URL_S3
         sync: false
+      - key: AWS_REGION
+        value: ap-southeast-1
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: NEON_STORAGE_BUCKET
+        value: uploads
+      - key: NEON_REALTIME_URL
+        value: https://ep-lucky-tooth-bieuc1v9.rt.c-5.ap-southeast-1.aws.neon.tech/
+      - key: NEON_REALTIME_SECRET
+        sync: false
+      - key: NEON_DATABASE_NAME
+        value: subtrack
 

@@ -7,6 +7,7 @@ export default defineConfig({
       allowedOrigins: [
         "http://localhost:5173",
         "http://127.0.0.1:5173",
+        "https://subtrack.suyogshelke0004.workers.dev",
         "https://subtrack.pages.dev",
       ],
     },
