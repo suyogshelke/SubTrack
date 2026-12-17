@@ -1,6 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
+import { FloatingRoboChat } from '@/components/ai/FloatingRoboChat';
 import { AiAssistantPage } from '@/features/ai-assistant/AiAssistantPage';
 import { AnalyticsPage } from '@/features/analytics/AnalyticsPage';
 import { AuthPage } from '@/features/auth/AuthPage';
@@ -95,5 +96,29 @@ describe('SubTrack All Prototype Screens', () => {
       expect(screen.getByText(p.match)).toBeInTheDocument();
       unmount();
     }
+  });
+
+  it('opens Floating Robo AI chat and handles dashboard commands', async () => {
+    render(
+      <MemoryRouter>
+        <FloatingRoboChat />
+      </MemoryRouter>,
+    );
+
+    const launcher = screen.getByRole('button', { name: /Open SubTrack Robo AI/i });
+    fireEvent.click(launcher);
+    expect(screen.getByRole('dialog', { name: /SubTrack Robo AI Assistant/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole('button', { name: /^Show analysis$/i })[0]);
+    await waitFor(() => {
+      expect(screen.getAllByText(/Spending Intelligence/i).length).toBeGreaterThan(0);
+    });
+
+    const input = screen.getByPlaceholderText(/Ask "analysis"/i);
+    fireEvent.change(input, { target: { value: 'my subscriptions' } });
+    fireEvent.click(screen.getByRole('button', { name: /Send command to SubTrack Robo/i }));
+    await waitFor(() => {
+      expect(screen.getAllByText(/Subscriptions & Payments/i).length).toBeGreaterThan(0);
+    });
   });
 });

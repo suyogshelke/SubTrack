@@ -62,6 +62,9 @@ public class NeonEnvEnvironmentPostProcessor implements EnvironmentPostProcessor
         forwardIfPresent(environment, dotEnv, props, "AWS_REGION", "app.neon.storage.region");
         forwardIfPresent(environment, dotEnv, props, "NEON_REALTIME_URL", "app.neon.realtime.url");
         forwardIfPresent(environment, dotEnv, props, "NEON_REALTIME_SECRET", "app.neon.realtime.secret");
+        forwardIfPresent(environment, dotEnv, props, "GEMINI_API_KEY", "app.ai.gemini.api-key");
+        forwardIfPresent(environment, dotEnv, props, "GEMINI_MODEL", "app.ai.gemini.model");
+        forwardIfPresent(environment, dotEnv, props, "GEMINI_FALLBACK_MODEL", "app.ai.gemini.fallback-model");
 
         if (!props.isEmpty()) {
             environment.getPropertySources().addFirst(new MapPropertySource("neonEnvConfig", props));
@@ -93,7 +96,7 @@ public class NeonEnvEnvironmentPostProcessor implements EnvironmentPostProcessor
             if (!Files.isRegularFile(p)) continue;
             try {
                 for (String line : Files.readAllLines(p, StandardCharsets.UTF_8)) {
-                    String trimmed = line.trim();
+                    String trimmed = line.replace("\uFEFF", "").trim();
                     if (trimmed.isEmpty() || trimmed.startsWith("#")) continue;
                     int eq = trimmed.indexOf('=');
                     if (eq <= 0) continue;

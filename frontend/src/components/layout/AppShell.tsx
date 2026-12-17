@@ -28,6 +28,7 @@ import { useThemeStore, CURRENCY_SELECTOR_LIST } from './navHelpers';
 import { useWorkspaceStore } from '@/store/workspaceStore';
 import { Badge } from '@/components/ui/Badge';
 import { NeonRealtimeBadge } from '@/components/realtime/NeonRealtimeBadge';
+import { FloatingRoboChat } from '@/components/ai/FloatingRoboChat';
 import { cn } from '@/lib/utils';
 import type { CurrencyCode, WorkspaceEnvironment } from '@/types/domain';
 
@@ -367,6 +368,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           </main>
         </div>
       </div>
+
+      <FloatingRoboChat />
 
       {/* Mobile Drawer */}
       {mobileMenuOpen && (

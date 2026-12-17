@@ -145,7 +145,11 @@ interface WorkspaceState {
     ownerId?: string,
   ) => void;
 
-  askAi: (prompt: string, displayCurrency: CurrencyCode) => void;
+  askAi: (
+    prompt: string,
+    displayCurrency: CurrencyCode,
+    options?: { currentRoute?: string },
+  ) => Promise<AiChatMessage | null>;
   clearAiChat: () => void;
 
   pushToast: (toast: Omit<ToastMessage, 'id'>) => void;
@@ -775,9 +779,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     });
   },
 
-  askAi: (prompt, displayCurrency) => {
+  askAi: (prompt, displayCurrency, options) => {
     const trimmed = prompt.trim();
-    if (!trimmed) return;
+    if (!trimmed) return Promise.resolve(null);
     const state = get();
     const now = new Date().toISOString();
 
@@ -790,17 +794,30 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
     if (state.session.backendMode) {
       set((s) => ({ aiMessages: [...s.aiMessages, userMsg] }));
-      void apiAskAi(trimmed, displayCurrency, state.session.organizationId)
-        .then((reply) => {
+      return apiAskAi(
+        trimmed,
+        displayCurrency,
+        state.session.organizationId,
+        options?.currentRoute,
+        state.environment,
+      )
+        .then(async (reply) => {
           const botMsg: AiChatMessage = {
             id: `ai-a-${crypto.randomUUID().slice(0, 6)}`,
             sender: 'ASSISTANT',
             content: reply.content,
             toolsInvoked: reply.toolsInvoked,
             highlights: reply.highlights,
+            followUps: reply.followUps,
+            actions: reply.actions,
+            modelUsed: reply.modelUsed,
             createdAt: new Date().toISOString(),
           };
           set((s) => ({ aiMessages: [...s.aiMessages, botMsg] }));
+          if (reply.stateMutated) {
+            await get().hydrateFromBackend();
+          }
+          return botMsg;
         })
         .catch(() => {
           const fallback = executeAiQuery(trimmed, {
@@ -816,19 +833,17 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             members: state.members,
             contracts: state.contracts,
           });
+          const botMsg: AiChatMessage = {
+            id: `ai-a-${crypto.randomUUID().slice(0, 6)}`,
+            sender: 'ASSISTANT',
+            createdAt: new Date().toISOString(),
+            ...fallback,
+          };
           set((s) => ({
-            aiMessages: [
-              ...s.aiMessages,
-              {
-                id: `ai-a-${crypto.randomUUID().slice(0, 6)}`,
-                sender: 'ASSISTANT',
-                createdAt: new Date().toISOString(),
-                ...fallback,
-              },
-            ],
+            aiMessages: [...s.aiMessages, botMsg],
           }));
+          return botMsg;
         });
-      return;
     }
 
     const reply = executeAiQuery(trimmed, {
@@ -855,6 +870,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     set((s) => ({
       aiMessages: [...s.aiMessages, userMsg, botMsg],
     }));
+    return Promise.resolve(botMsg);
   },
 
   clearAiChat: () => set({ aiMessages: SEED_AI_MESSAGES }),

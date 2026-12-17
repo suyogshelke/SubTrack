@@ -1,8 +1,10 @@
 import { useState, type FormEvent } from 'react';
-import { Bot, RotateCcw, Send, Sparkles, Terminal, User } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { ArrowUpRight, Bot, RotateCcw, Send, Sparkles, Terminal, User } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { GlassCard } from '@/components/ui/GlassCard';
+import { executeAiActions } from '@/lib/aiActionExecutor';
 import { useThemeStore } from '@/store/themeStore';
 import { useWorkspaceStore } from '@/store/workspaceStore';
 
@@ -17,16 +19,27 @@ const SUGGESTED_PROMPTS = [
 ];
 
 export function AiAssistantPage() {
+  const navigate = useNavigate();
+  const location = useLocation();
   const messages = useWorkspaceStore((s) => s.aiMessages);
   const askAi = useWorkspaceStore((s) => s.askAi);
   const clearAiChat = useWorkspaceStore((s) => s.clearAiChat);
   const displayCurrency = useThemeStore((s) => s.displayCurrency);
   const [input, setInput] = useState('');
 
+  const runPrompt = (prompt: string) => {
+    if (!prompt.trim()) return;
+    void askAi(prompt, displayCurrency, { currentRoute: location.pathname }).then((reply) => {
+      if (reply?.actions?.length) {
+        executeAiActions(reply.actions, navigate);
+      }
+    });
+  };
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!input.trim()) return;
-    askAi(input, displayCurrency);
+    runPrompt(input);
     setInput('');
   };
 
@@ -38,7 +51,7 @@ export function AiAssistantPage() {
             <h1 className="font-display text-2xl font-bold sm:text-3xl">
               AI Financial Assistant
             </h1>
-            <Badge variant="accent">Tool-Backed Deterministic Engine</Badge>
+            <Badge variant="accent">Gemini AI · Full Dashboard Copilot</Badge>
           </div>
           <p className="mt-1 text-sm text-[var(--text-secondary)]">
             Every number is computed directly from live Personal &amp; Business state—zero fabricated
@@ -110,13 +123,29 @@ export function AiAssistantPage() {
                     </div>
                   )}
 
+                  {msg.actions && msg.actions.length > 0 && (
+                    <div className="mt-3 flex flex-wrap gap-1.5">
+                      {msg.actions.map((act, idx) => (
+                        <button
+                          key={`${act.type}-${idx}`}
+                          type="button"
+                          onClick={() => executeAiActions([act], navigate)}
+                          className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-secondary)]/15 px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-secondary)] hover:bg-[var(--accent-secondary)]/25"
+                        >
+                          <span>{act.label || act.route || act.type}</span>
+                          <ArrowUpRight className="h-3 w-3" />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
                   {msg.followUps && msg.followUps.length > 0 && (
                     <div className="mt-3 flex flex-wrap gap-1.5">
                       {msg.followUps.map((f) => (
                         <button
                           key={f}
                           type="button"
-                          onClick={() => askAi(f, displayCurrency)}
+                          onClick={() => runPrompt(f)}
                           className="rounded-full border border-[var(--accent-primary)]/35 bg-[var(--accent-primary)]/10 px-2.5 py-1 text-[11px] font-medium text-[var(--accent-highlight)] hover:bg-[var(--accent-primary)]/20"
                         >
                           {f}
@@ -168,7 +197,7 @@ export function AiAssistantPage() {
               <button
                 key={q}
                 type="button"
-                onClick={() => askAi(q, displayCurrency)}
+                onClick={() => runPrompt(q)}
                 className="w-full rounded-xl border border-[var(--glass-border)] bg-[var(--bg-primary)]/40 p-3 text-left text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent-primary)]/40 hover:bg-[var(--accent-primary)]/10"
               >
                 {q}

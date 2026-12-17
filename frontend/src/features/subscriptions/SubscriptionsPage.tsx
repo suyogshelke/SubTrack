@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Cloud,
   Edit3,
@@ -13,6 +14,7 @@ import {
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { GlassCard } from '@/components/ui/GlassCard';
+import { OPEN_ADD_SUBSCRIPTION_EVENT } from '@/lib/aiActionExecutor';
 import { formatShortDate } from '@/lib/dateUtils';
 import {
   convertCurrency,
@@ -54,6 +56,20 @@ export function SubscriptionsPage() {
   const [csvOpen, setCsvOpen] = useState(false);
   const [vaultOpen, setVaultOpen] = useState(false);
   const [editing, setEditing] = useState<Subscription | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  useEffect(() => {
+    const openModal = () => {
+      setEditing(null);
+      setModalOpen(true);
+    };
+    if (searchParams.get('add') === '1') {
+      openModal();
+      setSearchParams({}, { replace: true });
+    }
+    window.addEventListener(OPEN_ADD_SUBSCRIPTION_EVENT, openModal);
+    return () => window.removeEventListener(OPEN_ADD_SUBSCRIPTION_EVENT, openModal);
+  }, [searchParams, setSearchParams]);
 
   const catMap = new Map(categories.map((c) => [c.id, c]));
 

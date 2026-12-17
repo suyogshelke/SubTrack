@@ -1,5 +1,6 @@
 import { API_BASE_URL, apiRequest, getStoredTokens, setStoredTokens } from './api';
 import type {
+  AiAction,
   AuditLogEntry,
   BillingFrequency,
   BusinessLicense,
@@ -191,14 +192,33 @@ export const apiUpdateContractApproval = (
 export const apiGetAuditLogs = (orgId: string) =>
   apiRequest<AuditLogEntry[]>(`/organizations/${orgId}/audit-logs`);
 
-export const apiAskAi = (prompt: string, currency: CurrencyCode, organizationId?: string | null) =>
+export const apiGetAiStatus = () =>
+  apiRequest<{ geminiConfigured: boolean; model: string; fallbackModel: string }>('/ai/status');
+
+export const apiAskAi = (
+  prompt: string,
+  currency: CurrencyCode,
+  organizationId?: string | null,
+  currentRoute?: string,
+  environment?: 'PERSONAL' | 'BUSINESS',
+) =>
   apiRequest<{
     content: string;
     toolsInvoked: string[];
     highlights: Array<{ label: string; value: string }>;
+    followUps?: string[];
+    actions?: AiAction[];
+    stateMutated?: boolean;
+    modelUsed?: string;
   }>('/ai/chat', {
     method: 'POST',
-    body: JSON.stringify({ prompt, currency, organizationId: organizationId || undefined }),
+    body: JSON.stringify({
+      prompt,
+      currency,
+      organizationId: organizationId || undefined,
+      currentRoute,
+      environment,
+    }),
   });
 
 export interface StoredObjectItem {

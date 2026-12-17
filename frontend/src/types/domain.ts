@@ -176,6 +176,30 @@ export interface AuditLogEntry {
   createdAt: string;
 }
 
+export interface AiAction {
+  type:
+    | 'NAVIGATE'
+    | 'SWITCH_ENVIRONMENT'
+    | 'SET_THEME'
+    | 'SET_CURRENCY'
+    | 'OPEN_ADD_SUBSCRIPTION'
+    | 'CREATE_SUBSCRIPTION'
+    | 'PAUSE_SUBSCRIPTION'
+    | 'RESUME_SUBSCRIPTION'
+    | 'CANCEL_SUBSCRIPTION'
+    | 'MARK_NOTIFICATIONS_READ';
+  label?: string;
+  route?: string;
+  environment?: WorkspaceEnvironment;
+  theme?: 'dark' | 'light';
+  currency?: CurrencyCode;
+  subscriptionName?: string;
+  provider?: string;
+  amount?: number;
+  billingFrequency?: BillingFrequency;
+  categorySlug?: string;
+}
+
 export interface AiChatMessage {
   id: string;
   sender: 'USER' | 'ASSISTANT';
@@ -183,6 +207,8 @@ export interface AiChatMessage {
   toolsInvoked?: string[];
   highlights?: Array<{ label: string; value: string }>;
   followUps?: string[];
+  actions?: AiAction[];
+  modelUsed?: string;
   createdAt: string;
 }
 

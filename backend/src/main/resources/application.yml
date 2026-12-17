@@ -48,4 +48,9 @@ app:
       url: ${NEON_REALTIME_URL:}
       secret: ${NEON_REALTIME_SECRET:}
       database: ${NEON_DATABASE_NAME:subtrack}
+  ai:
+    gemini:
+      api-key: ${GEMINI_API_KEY:}
+      model: ${GEMINI_MODEL:gemini-3.5-flash-lite}
+      fallback-model: ${GEMINI_FALLBACK_MODEL:gemini-3-flash-preview}
 
