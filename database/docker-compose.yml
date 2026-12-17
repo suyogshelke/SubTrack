@@ -1,0 +1,40 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: subtrack-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-subtrack}
+      POSTGRES_USER: ${POSTGRES_USER:-subtrack_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-subtrack_dev_pw}
+    ports:
+      - "5432:5432"
+    volumes:
+      - subtrack_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-subtrack_app} -d ${POSTGRES_DB:-subtrack}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    container_name: subtrack-backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      PORT: 8080
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-subtrack}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-subtrack_app}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-subtrack_dev_pw}
+      JWT_SECRET: ${JWT_ACCESS_SECRET:-local-dev-super-secret-key-at-least-32-bytes-long}
+      CORS_ALLOWED_ORIGINS: http://localhost:5173
+    ports:
+      - "8080:8080"
+
+volumes:
+  subtrack_pgdata:
+

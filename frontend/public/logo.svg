@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 44" fill="none">
+  <defs>
+    <linearGradient id="st-logo" x1="4" y1="4" x2="40" y2="40" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#9B8CFF" />
+      <stop offset="100%" stop-color="#55D6BE" />
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="40" height="40" rx="12" fill="#111526" stroke="rgba(255,255,255,0.12)" />
+  <circle cx="22" cy="22" r="12" stroke="url(#st-logo)" stroke-width="2" />
+  <circle cx="22" cy="22" r="5" fill="url(#st-logo)" />
+  <text x="54" y="29" fill="#F5F5FA" font-family="Space Grotesk, sans-serif" font-size="22" font-weight="700">SubTrack</text>
+</svg>
+
