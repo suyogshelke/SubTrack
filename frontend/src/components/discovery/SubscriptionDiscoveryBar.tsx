@@ -93,6 +93,7 @@ export function SubscriptionDiscoveryBar({ mode }: SubscriptionDiscoveryBarProps
     item: DiscoveredSubscriptionItem,
     targetMode: 'PERSONAL' | 'BUSINESS_LICENSE',
   ) => {
+    setError(null);
     setImportingId(`${item.id}:${targetMode}`);
     try {
       await importDiscoveryItems([item], targetMode);
@@ -114,6 +115,8 @@ export function SubscriptionDiscoveryBar({ mode }: SubscriptionDiscoveryBarProps
             }
           : null,
       );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to add subscription.');
     } finally {
       setImportingId(null);
     }
@@ -123,6 +126,7 @@ export function SubscriptionDiscoveryBar({ mode }: SubscriptionDiscoveryBarProps
     if (!response) return;
     const untracked = response.results.filter((item) => !isTrackedPersonal(item));
     if (untracked.length === 0) return;
+    setError(null);
     setImportingId('ALL_PERSONAL');
     try {
       await importDiscoveryItems(untracked, 'PERSONAL');
@@ -134,6 +138,8 @@ export function SubscriptionDiscoveryBar({ mode }: SubscriptionDiscoveryBarProps
             }
           : null,
       );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to add subscriptions.');
     } finally {
       setImportingId(null);
     }

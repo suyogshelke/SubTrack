@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiRequestError } from '@/services/api';
 import { FloatingRoboChat } from '@/components/ai/FloatingRoboChat';
 import { AiAssistantPage } from '@/features/ai-assistant/AiAssistantPage';
 import { AnalyticsPage } from '@/features/analytics/AnalyticsPage';
@@ -17,7 +18,7 @@ import { InfoPage } from '@/features/legal/InfoPages';
 import { ReportsPage } from '@/features/reports/ReportsPage';
 import { SettingsPage } from '@/features/settings/SettingsPage';
 import { SubscriptionsPage } from '@/features/subscriptions/SubscriptionsPage';
-import { useWorkspaceStore } from '@/store/workspaceStore';
+import { isMissingEndpointError, useWorkspaceStore } from '@/store/workspaceStore';
 
 describe('SubTrack All Prototype Screens', () => {
   it('renders Landing Page hero and SaaS pricing tiers', () => {
@@ -179,4 +180,20 @@ describe('SubTrack All Prototype Screens', () => {
     });
     bizRender.unmount();
   });
+
+  it('classifies legacy backend 500/404 responses for discovery fallback without masking validation errors', () => {
+    expect(
+      isMissingEndpointError(new ApiRequestError('An unexpected error occurred', 500, 'INTERNAL_ERROR')),
+    ).toBe(true);
+    expect(
+      isMissingEndpointError(new ApiRequestError('Endpoint not found', 404, 'NOT_FOUND')),
+    ).toBe(true);
+    expect(
+      isMissingEndpointError(new ApiRequestError('Enter a valid email address', 400, 'INVALID_EMAIL')),
+    ).toBe(false);
+  });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });

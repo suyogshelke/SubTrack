@@ -127,6 +127,16 @@ export const apiMarkAllNotificationsRead = () =>
 export const apiGetOrganizations = () =>
   apiRequest<Array<{ id: string; name: string; companyEmail: string }>>('/organizations');
 
+export const apiCreateOrganization = (payload: {
+  name: string;
+  companyEmail: string;
+  industry?: string;
+}) =>
+  apiRequest<{ id: string; name: string; companyEmail: string }>('/organizations', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+
 export const apiGetDepartments = (orgId: string) =>
   apiRequest<Department[]>(`/organizations/${orgId}/departments`);
 
@@ -153,7 +163,7 @@ export const apiCreateLicensePool = (
   payload: {
     softwareName: string;
     vendorName: string;
-    departmentId: string;
+    departmentId: string | null;
     licenseType: 'PER_SEAT' | 'TEAM_FLAT';
     totalLicenses: number;
     costPerLicense: number;

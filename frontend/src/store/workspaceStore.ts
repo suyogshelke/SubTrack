@@ -15,11 +15,12 @@ import {
 } from '@/data/seedData';
 import { executeAiQuery } from '@/lib/aiAssistantEngine';
 import { searchLocalDiscovery } from '@/lib/discoveryEngine';
-import { getStoredTokens, hasRemoteBackend } from '@/services/api';
+import { ApiRequestError, getStoredTokens, hasRemoteBackend } from '@/services/api';
 import {
   apiAskAi,
   apiAssignSeat,
   apiCreateLicensePool,
+  apiCreateOrganization,
   apiCreateSubscription,
   apiDeleteSubscription,
   apiDemoLogin,
@@ -182,6 +183,17 @@ function makeBadge(name: string) {
       : name.slice(0, 2).toUpperCase();
   const color = BADGE_PALETTE[name.length % BADGE_PALETTE.length];
   return { logoBadge: badge || 'SB', logoColor: color };
+}
+
+export function isMissingEndpointError(err: unknown): boolean {
+  if (err instanceof ApiRequestError) {
+    return (
+      err.status === 404 ||
+      err.status === 405 ||
+      (err.status === 500 && err.code === 'INTERNAL_ERROR')
+    );
+  }
+  return err instanceof Error && /An unexpected error occurred|not found|404/i.test(err.message);
 }
 
 function applyAuthResponse(
@@ -504,55 +516,183 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   searchDiscovery: async (query, scope) => {
     const state = get();
     const resolvedScope = scope ?? state.environment;
-    if (state.session.backendMode) {
-      return apiSearchDiscovery({
-        query,
-        scope: resolvedScope,
-        organizationId: state.session.organizationId,
-      });
+    if (state.session.backendMode && hasRemoteBackend()) {
+      try {
+        return await apiSearchDiscovery({
+          query,
+          scope: resolvedScope,
+          organizationId: state.session.organizationId,
+        });
+      } catch (err) {
+        if (!isMissingEndpointError(err)) {
+          throw err;
+        }
+        return searchLocalDiscovery(query, resolvedScope, state.subscriptions, state.licenses);
+      }
     }
     return searchLocalDiscovery(query, resolvedScope, state.subscriptions, state.licenses);
   },
 
   importDiscoveryItems: async (items, targetMode) => {
     const state = get();
-    if (state.session.backendMode) {
-      const res = await apiImportDiscoveredSubscriptions({
-        discoveryIds: items.map((i) => i.id),
-        organizationId: state.session.organizationId,
-        targetMode,
-      });
+    if (state.session.backendMode && hasRemoteBackend()) {
+      const hasLocalOnlyItems = items.some((i) => i.id.startsWith('disc-'));
+      if (!hasLocalOnlyItems) {
+        try {
+          const res = await apiImportDiscoveredSubscriptions({
+            discoveryIds: items.map((i) => i.id),
+            organizationId: state.session.organizationId,
+            targetMode,
+          });
 
-      if (res.importedSubscriptions.length > 0) {
-        set((s) => ({
-          subscriptions: [...res.importedSubscriptions, ...s.subscriptions],
-        }));
+          if (res.importedSubscriptions.length > 0) {
+            set((s) => ({
+              subscriptions: [...res.importedSubscriptions, ...s.subscriptions],
+            }));
+          }
+          if (res.importedLicenses.length > 0 || res.organizationId) {
+            set((s) => ({
+              licenses: [...res.importedLicenses, ...s.licenses],
+              session: res.organizationId
+                ? {
+                    ...s.session,
+                    organizationId: res.organizationId,
+                    organizationName: res.organizationName ?? s.session.organizationName,
+                  }
+                : s.session,
+            }));
+            void get().hydrateFromBackend();
+          }
+          get().pushToast({
+            title:
+              res.importedCount > 0
+                ? `Added ${res.importedCount} ${targetMode === 'BUSINESS_LICENSE' ? 'license(s)' : 'subscription(s)'}`
+                : 'Already tracked on your dashboard',
+            description:
+              res.skippedDuplicates > 0
+                ? `${res.skippedDuplicates} duplicate(s) skipped`
+                : 'Saved to PostgreSQL',
+            variant: res.importedCount > 0 ? 'success' : 'info',
+          });
+          return res;
+        } catch (err) {
+          if (!isMissingEndpointError(err)) {
+            throw err;
+          }
+        }
       }
-      if (res.importedLicenses.length > 0 || res.organizationId) {
+
+      if (targetMode === 'BUSINESS_LICENSE') {
+        let orgId = state.session.organizationId;
+        let orgName = state.session.organizationName;
+        if (!orgId) {
+          const org = await apiCreateOrganization({
+            name: `${state.session.userName} Workspace`,
+            companyEmail: state.session.userEmail || 'ops@subtrack.io',
+            industry: 'Technology & SaaS',
+          });
+          orgId = org.id;
+          orgName = org.name;
+        }
+        const existingNames = new Set(
+          state.licenses.map((l) => l.softwareName.trim().toLowerCase()),
+        );
+        const deptId = state.departments[0]?.id ?? null;
+        const createdLics: BusinessLicense[] = [];
+        let skipped = 0;
+        for (const item of items) {
+          if (existingNames.has(item.serviceName.trim().toLowerCase())) {
+            skipped++;
+            continue;
+          }
+          existingNames.add(item.serviceName.trim().toLowerCase());
+          const cycle =
+            item.billingFrequency === 'YEARLY' || item.billingFrequency === 'QUARTERLY'
+              ? item.billingFrequency
+              : 'MONTHLY';
+          const lic = await apiCreateLicensePool(orgId, {
+            softwareName: item.serviceName,
+            vendorName: item.provider,
+            departmentId: deptId,
+            licenseType: 'PER_SEAT',
+            totalLicenses: Math.max(1, item.suggestedSeats),
+            costPerLicense: item.amount,
+            currency: item.currency,
+            billingCycle: cycle,
+            renewalDate: item.nextBillingDate,
+          });
+          createdLics.push(lic);
+        }
         set((s) => ({
-          licenses: [...res.importedLicenses, ...s.licenses],
-          session: res.organizationId
-            ? {
-                ...s.session,
-                organizationId: res.organizationId,
-                organizationName: res.organizationName ?? s.session.organizationName,
-              }
-            : s.session,
+          licenses: [...createdLics, ...s.licenses],
+          session: { ...s.session, organizationId: orgId, organizationName: orgName },
         }));
         void get().hydrateFromBackend();
+        get().pushToast({
+          title: `Added ${createdLics.length} license(s) to PostgreSQL`,
+          variant: createdLics.length > 0 ? 'success' : 'info',
+        });
+        return {
+          importedCount: createdLics.length,
+          skippedDuplicates: skipped,
+          organizationId: orgId,
+          organizationName: orgName,
+          importedSubscriptions: [],
+          importedLicenses: createdLics,
+        };
+      }
+
+      const existingSubNames = new Set(
+        state.subscriptions
+          .filter((s) => s.status !== 'CANCELLED')
+          .map((s) => s.name.trim().toLowerCase()),
+      );
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const toCreate: Array<Record<string, unknown>> = [];
+      let skipped = 0;
+      for (const item of items) {
+        if (existingSubNames.has(item.serviceName.trim().toLowerCase())) {
+          skipped++;
+          continue;
+        }
+        existingSubNames.add(item.serviceName.trim().toLowerCase());
+        toCreate.push({
+          name: item.serviceName,
+          provider: item.provider,
+          categoryId: item.categoryId,
+          capabilityGroup: item.capabilityGroup,
+          amount: item.amount,
+          currency: item.currency,
+          billingFrequency: item.billingFrequency,
+          customIntervalDays: null,
+          startDate: todayIso,
+          nextBillingDate: item.nextBillingDate,
+          paymentMethodLabel: item.paymentMethodLabel,
+          status: item.status,
+          reminderEnabled: true,
+          reminderDaysBefore: 3,
+          notes: item.notes || `Linked via ${item.sourceLabel}`,
+        });
+      }
+      const createdSubs = toCreate.length > 0 ? await apiImportBatchSubscriptions(toCreate) : [];
+      if (createdSubs.length > 0) {
+        set((s) => ({ subscriptions: [...createdSubs, ...s.subscriptions] }));
       }
       get().pushToast({
         title:
-          res.importedCount > 0
-            ? `Added ${res.importedCount} ${targetMode === 'BUSINESS_LICENSE' ? 'license(s)' : 'subscription(s)'}`
-            : 'Already tracked on your dashboard',
-        description:
-          res.skippedDuplicates > 0
-            ? `${res.skippedDuplicates} duplicate(s) skipped`
-            : 'Saved to PostgreSQL',
-        variant: res.importedCount > 0 ? 'success' : 'info',
+          createdSubs.length > 0
+            ? `Added ${createdSubs.length} subscription(s) to PostgreSQL`
+            : 'Already tracked in My Subscriptions',
+        variant: createdSubs.length > 0 ? 'success' : 'info',
       });
-      return res;
+      return {
+        importedCount: createdSubs.length,
+        skippedDuplicates: skipped,
+        organizationId: null,
+        organizationName: null,
+        importedSubscriptions: createdSubs,
+        importedLicenses: [],
+      };
     }
 
     if (targetMode === 'BUSINESS_LICENSE') {

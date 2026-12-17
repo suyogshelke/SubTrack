@@ -3,6 +3,18 @@ export const API_BASE_URL: string =
 
 export const hasRemoteBackend = (): boolean => API_BASE_URL.length > 0;
 
+export class ApiRequestError extends Error {
+  status: number;
+  code: string;
+
+  constructor(message: string, status: number, code = 'API_ERROR') {
+    super(message);
+    this.name = 'ApiRequestError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
 interface ApiEnvelope<T> {
   success: boolean;
   data: T;
@@ -84,7 +96,11 @@ export async function apiRequest<T>(
 
   const payload = (await res.json().catch(() => ({}))) as ApiEnvelope<T>;
   if (!res.ok || payload.success === false) {
-    throw new Error(payload.error?.message || `API request failed (${res.status})`);
+    throw new ApiRequestError(
+      payload.error?.message || `API request failed (${res.status})`,
+      res.status,
+      payload.error?.code || 'API_ERROR',
+    );
   }
   return payload.data;
 }
