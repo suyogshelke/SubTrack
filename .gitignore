@@ -42,3 +42,7 @@ logs/
 tmp/
 
 .neon
+
+# Cloudflare Wrangler
+.wrangler/
+.dev.vars*
