@@ -65,6 +65,8 @@ export const subscriptionFormSchema = z
     reminderEnabled: z.boolean(),
     reminderDaysBefore: z.coerce.number().int().min(0).max(30),
     notes: z.string().max(400).optional(),
+    linkedEmail: z.string().max(190).optional(),
+    linkedPhone: z.string().max(32).optional(),
   })
   .refine(
     (data) =>

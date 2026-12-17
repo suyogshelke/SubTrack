@@ -6,8 +6,9 @@ import com.subtrack.common.enums.CurrencyCode;
 import com.subtrack.common.enums.SubscriptionStatus;
 import com.subtrack.license.entity.BusinessLicense;
 import com.subtrack.subscription.dto.SubscriptionDtos.SubscriptionResponse;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -36,6 +37,7 @@ public final class DiscoveryDtos {
             BigDecimal amount,
             CurrencyCode currency,
             BillingFrequency billingFrequency,
+            Integer customIntervalDays,
             LocalDate nextBillingDate,
             SubscriptionStatus status,
             String paymentMethodLabel,
@@ -43,6 +45,7 @@ public final class DiscoveryDtos {
             String targetScope,
             int suggestedSeats,
             String notes,
+            String linkedIdentifier,
             boolean alreadyTrackedPersonal,
             boolean alreadyTrackedBusiness
     ) {}
@@ -56,15 +59,45 @@ public final class DiscoveryDtos {
             List<DiscoveredItemDto> results
     ) {}
 
+    public record ScanTextRequest(
+            @NotBlank String text,
+            String linkedIdentifier,
+            String scope
+    ) {}
+
+    public record ScanTextResponse(
+            String linkedIdentifier,
+            String lookupType,
+            String extractorUsed,
+            String note,
+            List<DiscoveredItemDto> items
+    ) {}
+
+    public record DirectImportItem(
+            @NotBlank String serviceName,
+            @NotBlank String provider,
+            @NotBlank String categoryId,
+            @NotNull CapabilityGroup capabilityGroup,
+            @NotNull @DecimalMin("0.01") BigDecimal amount,
+            @NotNull CurrencyCode currency,
+            @NotNull BillingFrequency billingFrequency,
+            Integer customIntervalDays,
+            LocalDate nextBillingDate,
+            SubscriptionStatus status,
+            String paymentMethodLabel,
+            String sourceLabel,
+            Integer suggestedSeats,
+            String notes,
+            String linkedEmail,
+            String linkedPhone
+    ) {}
+
     public record DiscoveryImportRequest(
-            @NotEmpty List<UUID> discoveryIds,
+            List<UUID> discoveryIds,
+            List<DirectImportItem> items,
             UUID organizationId,
             String targetMode
-    ) {
-        public DiscoveryImportRequest(List<UUID> discoveryIds) {
-            this(discoveryIds, null, "PERSONAL");
-        }
-    }
+    ) {}
 
     public record DiscoveryImportResponse(
             int importedCount,
@@ -75,4 +108,3 @@ public final class DiscoveryDtos {
             List<BusinessLicense> importedLicenses
     ) {}
 }
-

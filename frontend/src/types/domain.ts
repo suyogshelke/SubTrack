@@ -57,6 +57,8 @@ export interface Subscription {
   reminderEnabled: boolean;
   reminderDaysBefore: number;
   notes?: string;
+  linkedEmail?: string | null;
+  linkedPhone?: string | null;
   logoColor: string;
   logoBadge: string;
   priceHistory?: PriceHistoryEntry[];
@@ -234,6 +236,7 @@ export interface DiscoveredSubscriptionItem {
   amount: number;
   currency: CurrencyCode;
   billingFrequency: BillingFrequency;
+  customIntervalDays?: number | null;
   nextBillingDate: string;
   status: SubscriptionStatus;
   paymentMethodLabel: string;
@@ -241,6 +244,7 @@ export interface DiscoveredSubscriptionItem {
   targetScope: 'PERSONAL' | 'BUSINESS';
   suggestedSeats: number;
   notes?: string;
+  linkedIdentifier?: string | null;
   alreadyTrackedPersonal: boolean;
   alreadyTrackedBusiness: boolean;
 }
@@ -252,6 +256,14 @@ export interface DiscoverySearchResponse {
   alreadyTrackedCount: number;
   discoveryNote: string;
   results: DiscoveredSubscriptionItem[];
+}
+
+export interface ScanTextResponse {
+  linkedIdentifier: string | null;
+  lookupType: string;
+  extractorUsed: string;
+  note: string;
+  items: DiscoveredSubscriptionItem[];
 }
 
 export interface DiscoveryImportResponse {

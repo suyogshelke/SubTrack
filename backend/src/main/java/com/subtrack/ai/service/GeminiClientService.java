@@ -83,7 +83,14 @@ public class GeminiClientService {
             String modelUsed
     ) {}
 
+    public record RawJsonResult(JsonNode root, String modelUsed) {}
+
     public Optional<GeminiResult> generate(String systemPrompt, String userPrompt) {
+        Optional<RawJsonResult> raw = generateRawJson(systemPrompt, userPrompt);
+        return raw.flatMap(r -> parseStructuredNode(r.root(), r.modelUsed()));
+    }
+
+    public Optional<RawJsonResult> generateRawJson(String systemPrompt, String userPrompt) {
         if (!isConfigured()) {
             return Optional.empty();
         }
@@ -92,7 +99,7 @@ public class GeminiClientService {
                 : List.of(primaryModel, fallbackModel);
 
         for (String model : candidates) {
-            Optional<GeminiResult> res = invokeModel(model, systemPrompt, userPrompt);
+            Optional<RawJsonResult> res = invokeModelRaw(model, systemPrompt, userPrompt);
             if (res.isPresent()) {
                 return res;
             }
@@ -100,7 +107,7 @@ public class GeminiClientService {
         return Optional.empty();
     }
 
-    private Optional<GeminiResult> invokeModel(String model, String systemPrompt, String userPrompt) {
+    private Optional<RawJsonResult> invokeModelRaw(String model, String systemPrompt, String userPrompt) {
         try {
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("system_instruction", Map.of(
@@ -111,7 +118,7 @@ public class GeminiClientService {
                     "parts", List.of(Map.of("text", userPrompt))
             )));
             body.put("generationConfig", Map.of(
-                    "temperature", 0.25,
+                    "temperature", 0.2,
                     "responseMimeType", "application/json"
             ));
 
@@ -137,7 +144,11 @@ public class GeminiClientService {
             }
 
             String rawText = parts.get(0).path("text").asText("");
-            return parseStructuredOutput(rawText, model);
+            if (rawText.isBlank()) {
+                return Optional.empty();
+            }
+            String cleaned = stripCodeFences(rawText.trim());
+            return Optional.of(new RawJsonResult(objectMapper.readTree(cleaned), model));
         } catch (Exception ex) {
             log.warn("Gemini invocation failed for model {}: {}", model, ex.getMessage());
             return Optional.empty();
@@ -150,7 +161,14 @@ public class GeminiClientService {
         }
         String cleaned = stripCodeFences(rawText.trim());
         try {
-            JsonNode node = objectMapper.readTree(cleaned);
+            return parseStructuredNode(objectMapper.readTree(cleaned), modelUsed);
+        } catch (Exception ex) {
+            return Optional.of(new GeminiResult(cleaned, List.of("gemini_chat"), List.of(), List.of(), List.of(), modelUsed));
+        }
+    }
+
+    private Optional<GeminiResult> parseStructuredNode(JsonNode node, String modelUsed) {
+        try {
             String reply = node.path("reply").asText("").trim();
             if (reply.isEmpty()) {
                 return Optional.empty();
@@ -183,8 +201,7 @@ public class GeminiClientService {
 
             return Optional.of(new GeminiResult(reply, tools, highlights, followUps, actions, modelUsed));
         } catch (Exception ignored) {
-            // If Gemini ever returns plain prose instead of JSON, still present the prose gracefully
-            return Optional.of(new GeminiResult(cleaned, List.of("gemini_chat"), List.of(), List.of(), List.of(), modelUsed));
+            return Optional.empty();
         }
     }
 

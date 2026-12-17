@@ -1,17 +1,19 @@
 package com.subtrack.discovery.service;
 
-import com.subtrack.common.enums.BillingFrequency;
-import com.subtrack.common.enums.CapabilityGroup;
-import com.subtrack.common.enums.CurrencyCode;
-import com.subtrack.common.enums.OrgRole;
-import com.subtrack.common.enums.SubscriptionStatus;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.subtrack.ai.service.GeminiClientService;
+import com.subtrack.common.enums.*;
 import com.subtrack.common.exception.AppException;
 import com.subtrack.common.util.BillingDateUtil;
+import com.subtrack.contract.entity.Contract;
+import com.subtrack.contract.repository.ContractRepository;
 import com.subtrack.discovery.dto.DiscoveryDtos.*;
 import com.subtrack.discovery.entity.DiscoveredSubscription;
 import com.subtrack.discovery.repository.DiscoveredSubscriptionRepository;
 import com.subtrack.license.entity.BusinessLicense;
+import com.subtrack.license.entity.LicenseAssignment;
 import com.subtrack.license.repository.BusinessLicenseRepository;
+import com.subtrack.license.repository.LicenseAssignmentRepository;
 import com.subtrack.license.service.LicenseService;
 import com.subtrack.organization.entity.Department;
 import com.subtrack.organization.entity.Organization;
@@ -35,96 +37,135 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.*;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @Service
 public class DiscoveryService {
     private static final Pattern EMAIL_PATTERN = Pattern.compile("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$");
-    private static final Set<String> CONSUMER_DOMAINS = Set.of(
-            "gmail.com", "googlemail.com", "yahoo.com", "yahoo.in", "outlook.com",
-            "hotmail.com", "live.com", "icloud.com", "me.com", "proton.me", "protonmail.com"
+    private static final Pattern AMOUNT_INR_PATTERN = Pattern.compile("(?:₹|rs\\.?|inr)\\s*([0-9]+(?:\\.[0-9]{1,2})?)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern AMOUNT_USD_PATTERN = Pattern.compile("\\$\\s*([0-9]+(?:\\.[0-9]{1,2})?)");
+    private static final Pattern PLAIN_AMOUNT_PATTERN = Pattern.compile("\\b([1-9][0-9]{1,5}(?:\\.[0-9]{1,2})?)\\b");
+
+    private static final Map<CapabilityGroup, String> CATEGORY_BY_GROUP = Map.ofEntries(
+            Map.entry(CapabilityGroup.VIDEO_STREAMING, "cat-entertainment"),
+            Map.entry(CapabilityGroup.MUSIC_STREAMING, "cat-music"),
+            Map.entry(CapabilityGroup.CLOUD_STORAGE, "cat-cloud"),
+            Map.entry(CapabilityGroup.DESIGN_SUITE, "cat-design"),
+            Map.entry(CapabilityGroup.DEV_PLATFORM, "cat-developer"),
+            Map.entry(CapabilityGroup.AI_COPILOT, "cat-ai"),
+            Map.entry(CapabilityGroup.PRODUCTIVITY_SUITE, "cat-productivity"),
+            Map.entry(CapabilityGroup.TEAM_CHAT, "cat-productivity"),
+            Map.entry(CapabilityGroup.FITNESS_WELLNESS, "cat-fitness"),
+            Map.entry(CapabilityGroup.SECURITY_VPN, "cat-productivity"),
+            Map.entry(CapabilityGroup.CRM_REVENUE, "cat-productivity"),
+            Map.entry(CapabilityGroup.OTHER, "cat-productivity")
     );
 
-    private record TemplateDef(
+    private record BrandRule(
+            List<String> keywords,
             String serviceName,
             String provider,
             String categorySlug,
             CapabilityGroup capabilityGroup,
-            String amount,
+            String defaultAmount,
             CurrencyCode currency,
             BillingFrequency frequency,
-            int offsetDays,
-            SubscriptionStatus status,
-            String paymentLabel,
-            String sourceLabel,
-            String targetScope,
-            int suggestedSeats,
-            String notes
+            String sourceLabel
     ) {}
 
-    private static final List<TemplateDef> MOBILE_TEMPLATES = List.of(
-            new TemplateDef("JioFiber Home + OTT", "Reliance Jio", "cat-entertainment", CapabilityGroup.VIDEO_STREAMING, "999.00", CurrencyCode.INR, BillingFrequency.MONTHLY, 6, SubscriptionStatus.ACTIVE, "Jio AutoPay UPI", "Telecom & UPI Mandate", "PERSONAL", 1, "Active broadband & OTT bundle linked to mobile number"),
-            new TemplateDef("Disney+ Hotstar Super", "Hotstar", "cat-entertainment", CapabilityGroup.VIDEO_STREAMING, "899.00", CurrencyCode.INR, BillingFrequency.YEARLY, 18, SubscriptionStatus.ACTIVE, "PhonePe AutoPay", "UPI AutoPay Registry", "PERSONAL", 1, "Annual mobile-linked OTT plan"),
-            new TemplateDef("Spotify Premium Individual", "Spotify", "cat-music", CapabilityGroup.MUSIC_STREAMING, "119.00", CurrencyCode.INR, BillingFrequency.MONTHLY, 9, SubscriptionStatus.ACTIVE, "GPay AutoPay", "UPI AutoPay Registry", "PERSONAL", 1, "Active audio streaming mandate"),
-            new TemplateDef("Google One 2 TB", "Google", "cat-cloud", CapabilityGroup.CLOUD_STORAGE, "650.00", CurrencyCode.INR, BillingFrequency.MONTHLY, 13, SubscriptionStatus.ACTIVE, "Play Store UPI", "Carrier & Play Billing", "PERSONAL", 1, "Backup storage linked to primary mobile"),
-            new TemplateDef("YouTube Premium", "Google", "cat-entertainment", CapabilityGroup.VIDEO_STREAMING, "149.00", CurrencyCode.INR, BillingFrequency.MONTHLY, 11, SubscriptionStatus.ACTIVE, "GPay AutoPay", "UPI AutoPay Registry", "PERSONAL", 1, "Ad-free YouTube + YT Music mandate"),
-            new TemplateDef("Zomato Gold Membership", "Zomato", "cat-fitness", CapabilityGroup.FITNESS_WELLNESS, "299.00", CurrencyCode.INR, BillingFrequency.QUARTERLY, 21, SubscriptionStatus.ACTIVE, "Paytm UPI AutoPay", "Mobile Mandate Registry", "PERSONAL", 1, "Quarterly mobile number loyalty subscription"),
-            new TemplateDef("Cult.fit Live & Gym Pass", "Cure.fit", "cat-fitness", CapabilityGroup.FITNESS_WELLNESS, "1499.00", CurrencyCode.INR, BillingFrequency.MONTHLY, 15, SubscriptionStatus.TRIAL, "PhonePe AutoPay", "App Mandate Match", "PERSONAL", 1, "Fitness membership active on mobile login")
+    private static final List<BrandRule> KNOWN_BRANDS = List.of(
+            new BrandRule(List.of("jiohotstar", "jio hotstar", "disney+ hotstar", "hotstar"), "JioHotstar (Disney+ Hotstar)", "Reliance Jio / Hotstar", "cat-entertainment", CapabilityGroup.VIDEO_STREAMING, "399.00", CurrencyCode.INR, BillingFrequency.QUARTERLY, "Telecom Recharge / OTT Alert"),
+            new BrandRule(List.of("jiofiber", "jio fiber", "jio postpaid", "jio airfiber"), "JioFiber / Telecom Plan", "Reliance Jio", "cat-entertainment", CapabilityGroup.VIDEO_STREAMING, "999.00", CurrencyCode.INR, BillingFrequency.MONTHLY, "Telecom Billing Match"),
+            new BrandRule(List.of("airtel"), "Airtel Black / Xstream", "Bharti Airtel", "cat-entertainment", CapabilityGroup.VIDEO_STREAMING, "699.00", CurrencyCode.INR, BillingFrequency.MONTHLY, "Telecom Billing Match"),
+            new BrandRule(List.of("google one", "google storage"), "Google One", "Google", "cat-cloud", CapabilityGroup.CLOUD_STORAGE, "130.00", CurrencyCode.INR, BillingFrequency.MONTHLY, "Google Billing Receipt"),
+            new BrandRule(List.of("canva pro", "canva"), "Canva Pro", "Canva", "cat-design", CapabilityGroup.DESIGN_SUITE, "499.00", CurrencyCode.INR, BillingFrequency.MONTHLY, "Subscription Receipt"),
+            new BrandRule(List.of("netflix"), "Netflix", "Netflix", "cat-entertainment", CapabilityGroup.VIDEO_STREAMING, "649.00", CurrencyCode.INR, BillingFrequency.MONTHLY, "Subscription Receipt"),
+            new BrandRule(List.of("spotify"), "Spotify Premium", "Spotify", "cat-music", CapabilityGroup.MUSIC_STREAMING, "119.00", CurrencyCode.INR, BillingFrequency.MONTHLY, "Subscription Receipt"),
+            new BrandRule(List.of("youtube premium", "yt music"), "YouTube Premium", "Google", "cat-entertainment", CapabilityGroup.VIDEO_STREAMING, "149.00", CurrencyCode.INR, BillingFrequency.MONTHLY, "Subscription Receipt"),
+            new BrandRule(List.of("amazon prime", "prime video"), "Amazon Prime", "Amazon", "cat-entertainment", CapabilityGroup.VIDEO_STREAMING, "1499.00", CurrencyCode.INR, BillingFrequency.YEARLY, "Subscription Receipt"),
+            new BrandRule(List.of("chatgpt", "openai"), "ChatGPT Plus", "OpenAI", "cat-ai", CapabilityGroup.AI_COPILOT, "20.00", CurrencyCode.USD, BillingFrequency.MONTHLY, "AI Subscription Receipt"),
+            new BrandRule(List.of("apple one"), "Apple One", "Apple", "cat-music", CapabilityGroup.MUSIC_STREAMING, "195.00", CurrencyCode.INR, BillingFrequency.MONTHLY, "Apple Receipt"),
+            new BrandRule(List.of("icloud"), "Apple iCloud+", "Apple", "cat-cloud", CapabilityGroup.CLOUD_STORAGE, "75.00", CurrencyCode.INR, BillingFrequency.MONTHLY, "Apple Receipt"),
+            new BrandRule(List.of("microsoft 365", "office 365"), "Microsoft 365", "Microsoft", "cat-productivity", CapabilityGroup.PRODUCTIVITY_SUITE, "489.00", CurrencyCode.INR, BillingFrequency.MONTHLY, "Microsoft Invoice"),
+            new BrandRule(List.of("slack"), "Slack Business+", "Slack", "cat-productivity", CapabilityGroup.TEAM_CHAT, "12.50", CurrencyCode.USD, BillingFrequency.MONTHLY, "SaaS Invoice"),
+            new BrandRule(List.of("figma"), "Figma Professional", "Figma", "cat-design", CapabilityGroup.DESIGN_SUITE, "15.00", CurrencyCode.USD, BillingFrequency.MONTHLY, "SaaS Invoice"),
+            new BrandRule(List.of("github"), "GitHub Pro / Team", "GitHub", "cat-developer", CapabilityGroup.DEV_PLATFORM, "4.00", CurrencyCode.USD, BillingFrequency.MONTHLY, "Developer Billing"),
+            new BrandRule(List.of("zoom"), "Zoom Workplace", "Zoom", "cat-productivity", CapabilityGroup.PRODUCTIVITY_SUITE, "1300.00", CurrencyCode.INR, BillingFrequency.MONTHLY, "SaaS Invoice"),
+            new BrandRule(List.of("notion"), "Notion Plus", "Notion", "cat-productivity", CapabilityGroup.PRODUCTIVITY_SUITE, "10.00", CurrencyCode.USD, BillingFrequency.MONTHLY, "SaaS Invoice"),
+            new BrandRule(List.of("adobe"), "Adobe Creative Cloud", "Adobe", "cat-design", CapabilityGroup.DESIGN_SUITE, "1675.00", CurrencyCode.INR, BillingFrequency.MONTHLY, "Adobe Invoice"),
+            new BrandRule(List.of("cult.fit", "cultfit", "cure.fit"), "Cult.fit Membership", "Cure.fit", "cat-fitness", CapabilityGroup.FITNESS_WELLNESS, "1499.00", CurrencyCode.INR, BillingFrequency.MONTHLY, "Membership Receipt")
     );
 
-    private static final List<TemplateDef> PERSONAL_EMAIL_TEMPLATES = List.of(
-            new TemplateDef("Netflix Premium 4K", "Netflix", "cat-entertainment", CapabilityGroup.VIDEO_STREAMING, "649.00", CurrencyCode.INR, BillingFrequency.MONTHLY, 5, SubscriptionStatus.ACTIVE, "HDFC Visa ••4219", "Email Receipt Match", "PERSONAL", 1, "Recurring streaming billing receipt detected"),
-            new TemplateDef("Spotify Premium", "Spotify", "cat-music", CapabilityGroup.MUSIC_STREAMING, "119.00", CurrencyCode.INR, BillingFrequency.MONTHLY, 8, SubscriptionStatus.ACTIVE, "GPay AutoPay", "Email Receipt Match", "PERSONAL", 1, "Music plan linked to email address"),
-            new TemplateDef("ChatGPT Plus", "OpenAI", "cat-ai", CapabilityGroup.AI_COPILOT, "20.00", CurrencyCode.USD, BillingFrequency.MONTHLY, 10, SubscriptionStatus.ACTIVE, "ICICI Visa ••8812", "Email Invoice Match", "PERSONAL", 1, "Active AI Copilot subscription tied to email"),
-            new TemplateDef("Google One 2 TB", "Google", "cat-cloud", CapabilityGroup.CLOUD_STORAGE, "650.00", CurrencyCode.INR, BillingFrequency.MONTHLY, 14, SubscriptionStatus.ACTIVE, "Google Pay UPI", "Account Billing Registry", "PERSONAL", 1, "Cloud backup linked to Google account email"),
-            new TemplateDef("Amazon Prime Annual", "Amazon", "cat-entertainment", CapabilityGroup.VIDEO_STREAMING, "1499.00", CurrencyCode.INR, BillingFrequency.YEARLY, 25, SubscriptionStatus.ACTIVE, "Amazon Pay ICICI", "Email Order Receipt", "PERSONAL", 1, "Annual Prime membership active on email"),
-            new TemplateDef("Apple iCloud+ 200 GB", "Apple", "cat-cloud", CapabilityGroup.CLOUD_STORAGE, "219.00", CurrencyCode.INR, BillingFrequency.MONTHLY, 16, SubscriptionStatus.ACTIVE, "Apple Pay UPI", "Email Receipt Match", "PERSONAL", 1, "Cloud storage tied to Apple ID email"),
-            new TemplateDef("Canva Pro", "Canva", "cat-design", CapabilityGroup.DESIGN_SUITE, "499.00", CurrencyCode.INR, BillingFrequency.MONTHLY, 19, SubscriptionStatus.TRIAL, "HDFC Visa ••4219", "Trial Activation Notice", "PERSONAL", 1, "Design suite trial detected on email")
-    );
-
-    private static final List<TemplateDef> BUSINESS_EMAIL_TEMPLATES = List.of(
-            new TemplateDef("Microsoft 365 Business Standard", "Microsoft", "cat-productivity", CapabilityGroup.PRODUCTIVITY_SUITE, "660.00", CurrencyCode.INR, BillingFrequency.MONTHLY, 12, SubscriptionStatus.ACTIVE, "Corporate Visa ••9104", "Corporate SSO Directory", "BUSINESS", 20, "Organization suite licenses tied to domain"),
-            new TemplateDef("Slack Business+", "Slack", "cat-productivity", CapabilityGroup.TEAM_CHAT, "12.50", CurrencyCode.USD, BillingFrequency.MONTHLY, 17, SubscriptionStatus.ACTIVE, "Corporate Visa ••9104", "Corporate SSO Directory", "BUSINESS", 25, "Workspace messaging seats active for team"),
-            new TemplateDef("Figma Professional", "Figma", "cat-design", CapabilityGroup.DESIGN_SUITE, "15.00", CurrencyCode.USD, BillingFrequency.MONTHLY, 20, SubscriptionStatus.ACTIVE, "Corporate Visa ••9104", "Vendor Billing Sync", "BUSINESS", 10, "Product design team seats"),
-            new TemplateDef("GitHub Team", "GitHub", "cat-developer", CapabilityGroup.DEV_PLATFORM, "4.00", CurrencyCode.USD, BillingFrequency.MONTHLY, 24, SubscriptionStatus.ACTIVE, "Corporate Visa ••9104", "Developer Org Directory", "BUSINESS", 18, "Engineering repositories and CI seats"),
-            new TemplateDef("ChatGPT Team", "OpenAI", "cat-ai", CapabilityGroup.AI_COPILOT, "25.00", CurrencyCode.USD, BillingFrequency.MONTHLY, 11, SubscriptionStatus.ACTIVE, "Corporate Visa ••9104", "Work Email Invoice Match", "BUSINESS", 12, "Organization AI assistant seats"),
-            new TemplateDef("Zoom Workplace Pro", "Zoom", "cat-productivity", CapabilityGroup.PRODUCTIVITY_SUITE, "1300.00", CurrencyCode.INR, BillingFrequency.MONTHLY, 28, SubscriptionStatus.ACTIVE, "Corporate Visa ••9104", "Vendor Billing Sync", "BUSINESS", 15, "Video conferencing licenses")
-    );
+    private static final String SCAN_SYSTEM_PROMPT = """
+            You are an accurate financial receipt and SMS extractor for SubTrack.
+            Extract ONLY recurring subscriptions, SaaS tools, or telecom-bundled OTT memberships EXPLICITLY mentioned inside RECEIPT_TEXT.
+            STRICT RULES:
+            1. NEVER invent, guess, or add services that do NOT appear in RECEIPT_TEXT.
+            2. If RECEIPT_TEXT describes a telecom recharge bonus (e.g. Jio 399 recharge claiming JioHotstar), extract the bundled service (e.g. "JioHotstar (via Jio Recharge)") with the exact mentioned recharge/plan price if present.
+            3. If no subscription is present in RECEIPT_TEXT, return {"items":[]}.
+            4. Return valid JSON ONLY with schema:
+               {
+                 "items": [
+                   {
+                     "serviceName": "Exact service name",
+                     "provider": "Provider/Company name",
+                     "capabilityGroup": "VIDEO_STREAMING | MUSIC_STREAMING | CLOUD_STORAGE | DESIGN_SUITE | DEV_PLATFORM | AI_COPILOT | PRODUCTIVITY_SUITE | TEAM_CHAT | FITNESS_WELLNESS | SECURITY_VPN | CRM_REVENUE | OTHER",
+                     "amount": 399.00,
+                     "currency": "INR | USD | EUR | GBP",
+                     "billingFrequency": "WEEKLY | MONTHLY | QUARTERLY | HALF_YEARLY | YEARLY | CUSTOM",
+                     "customIntervalDays": null,
+                     "status": "ACTIVE | TRIAL",
+                     "paymentMethodLabel": "Extracted payment/recharge label",
+                     "notes": "Short evidence note referencing the scanned text"
+                   }
+                 ]
+               }
+            """;
 
     private final DiscoveredSubscriptionRepository discoveredRepository;
     private final SubscriptionRepository subscriptionRepository;
     private final SubscriptionService subscriptionService;
     private final BusinessLicenseRepository licenseRepository;
+    private final LicenseAssignmentRepository assignmentRepository;
+    private final ContractRepository contractRepository;
     private final LicenseService licenseService;
     private final OrganizationRepository organizationRepository;
     private final OrganizationMemberRepository memberRepository;
     private final DepartmentRepository departmentRepository;
     private final OrganizationAuthorizationService authzService;
     private final UserRepository userRepository;
+    private final GeminiClientService geminiClientService;
 
     public DiscoveryService(
             DiscoveredSubscriptionRepository discoveredRepository,
             SubscriptionRepository subscriptionRepository,
             SubscriptionService subscriptionService,
             BusinessLicenseRepository licenseRepository,
+            LicenseAssignmentRepository assignmentRepository,
+            ContractRepository contractRepository,
             LicenseService licenseService,
             OrganizationRepository organizationRepository,
             OrganizationMemberRepository memberRepository,
             DepartmentRepository departmentRepository,
             OrganizationAuthorizationService authzService,
-            UserRepository userRepository
+            UserRepository userRepository,
+            GeminiClientService geminiClientService
     ) {
         this.discoveredRepository = discoveredRepository;
         this.subscriptionRepository = subscriptionRepository;
         this.subscriptionService = subscriptionService;
         this.licenseRepository = licenseRepository;
+        this.assignmentRepository = assignmentRepository;
+        this.contractRepository = contractRepository;
         this.licenseService = licenseService;
         this.organizationRepository = organizationRepository;
         this.memberRepository = memberRepository;
         this.departmentRepository = departmentRepository;
         this.authzService = authzService;
         this.userRepository = userRepository;
+        this.geminiClientService = geminiClientService;
     }
 
     public record NormalizedIdentifier(String lookupType, String lookupValue) {}
@@ -143,115 +184,446 @@ public class DiscoveryService {
             return new NormalizedIdentifier("EMAIL", trimmed.toLowerCase(Locale.ROOT));
         }
 
-        String cleaned = trimmed.replaceAll("[\\s\\-().]", "");
+        String mobile = normalizeMobileOrNull(trimmed);
+        if (mobile == null) {
+            throw new AppException(HttpStatus.BAD_REQUEST, "INVALID_MOBILE",
+                    "Enter a valid mobile number (7 to 15 digits) or email ID.");
+        }
+        return new NormalizedIdentifier("MOBILE", mobile);
+    }
+
+    public static String normalizeMobileOrNull(String rawPhone) {
+        if (rawPhone == null || rawPhone.isBlank()) return null;
+        String cleaned = rawPhone.trim().replaceAll("[\\s\\-().]", "");
         if (cleaned.startsWith("+")) {
             cleaned = cleaned.substring(1);
         }
         if (!cleaned.matches("\\d{7,15}")) {
-            throw new AppException(HttpStatus.BAD_REQUEST, "INVALID_MOBILE",
-                    "Enter a valid mobile number (7 to 15 digits) or email ID.");
+            return null;
         }
-        String canonical;
         if (cleaned.length() == 10 && cleaned.matches("[6-9]\\d{9}")) {
-            canonical = "+91" + cleaned;
-        } else {
-            canonical = "+" + cleaned;
+            return "+91" + cleaned;
         }
-        return new NormalizedIdentifier("MOBILE", canonical);
+        return "+" + cleaned;
     }
 
-    @Transactional
+    @Transactional(readOnly = true)
     public DiscoverySearchResponse search(UUID userId, DiscoverySearchRequest req) {
         NormalizedIdentifier id = parseIdentifier(req.query());
-        String scope = req.scope() != null ? req.scope().trim().toUpperCase(Locale.ROOT) : "PERSONAL";
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new AppException(HttpStatus.NOT_FOUND, "USER_NOT_FOUND", "User not found."));
 
-        List<DiscoveredSubscription> stored = discoveredRepository
-                .findByLookupTypeAndLookupValueOrderByServiceNameAsc(id.lookupType(), id.lookupValue());
+        List<Subscription> userSubs = subscriptionRepository.findByUserIdOrderByNextBillingDateAsc(userId);
+        Map<String, DiscoveredItemDto> deduplicated = new LinkedHashMap<>();
 
-        if (stored.isEmpty()) {
-            stored = seedAndPersistDiscoverySet(id, scope);
+        // 1. Real Personal Subscriptions linked to this exact Email or Mobile
+        boolean matchesUserPrimaryEmail = "EMAIL".equals(id.lookupType())
+                && user.getEmail().equalsIgnoreCase(id.lookupValue());
+        String rawPhoneDigits = "MOBILE".equals(id.lookupType()) && id.lookupValue().length() > 10
+                ? id.lookupValue().substring(id.lookupValue().length() - 10)
+                : id.lookupValue();
+
+        for (Subscription sub : userSubs) {
+            if (sub.getStatus() == SubscriptionStatus.CANCELLED || sub.getStatus() == SubscriptionStatus.EXPIRED) {
+                continue;
+            }
+            boolean matched = false;
+            String sourceLabel = "Account Subscription";
+            if ("EMAIL".equals(id.lookupType())) {
+                if (id.lookupValue().equalsIgnoreCase(sub.getLinkedEmail())) {
+                    matched = true;
+                    sourceLabel = "Linked to " + id.lookupValue();
+                } else if (sub.getLinkedEmail() == null && sub.getLinkedPhone() == null && matchesUserPrimaryEmail) {
+                    matched = true;
+                    sourceLabel = "Primary Account (" + user.getEmail() + ")";
+                } else if (sub.getNotes() != null && sub.getNotes().toLowerCase(Locale.ROOT).contains(id.lookupValue())) {
+                    matched = true;
+                    sourceLabel = "Matched Note · " + id.lookupValue();
+                }
+            } else {
+                String normalizedSubPhone = normalizeMobileOrNull(sub.getLinkedPhone());
+                if (id.lookupValue().equals(normalizedSubPhone)) {
+                    matched = true;
+                    sourceLabel = "Linked to " + id.lookupValue();
+                } else if (sub.getNotes() != null && (sub.getNotes().contains(id.lookupValue())
+                        || (rawPhoneDigits.length() >= 7 && sub.getNotes().contains(rawPhoneDigits)))) {
+                    matched = true;
+                    sourceLabel = "Matched Note · " + id.lookupValue();
+                }
+            }
+            if (!matched) continue;
+
+            deduplicated.putIfAbsent(
+                    normalizeKey(sub.getProvider(), sub.getName()),
+                    new DiscoveredItemDto(
+                            sub.getId(),
+                            sub.getName(),
+                            sub.getProvider(),
+                            CATEGORY_BY_GROUP.getOrDefault(sub.getCapabilityGroup(), "cat-productivity"),
+                            sub.getCapabilityGroup(),
+                            sub.getAmount(),
+                            sub.getCurrency(),
+                            sub.getBillingFrequency(),
+                            sub.getCustomIntervalDays(),
+                            sub.getNextBillingDate(),
+                            sub.getStatus(),
+                            sub.getPaymentMethodLabel(),
+                            sourceLabel,
+                            "PERSONAL",
+                            1,
+                            sub.getNotes(),
+                            id.lookupValue(),
+                            true,
+                            false
+                    )
+            );
         }
 
-        List<Subscription> existingPersonal = subscriptionRepository.findByUserIdOrderByNextBillingDateAsc(userId);
-        Set<String> trackedPersonalKeys = existingPersonal.stream()
+        // 2. Real Scanned Receipts saved by this user under discovered_subscriptions
+        List<DiscoveredSubscription> userReceipts = discoveredRepository
+                .findByOwnerUserIdAndLookupTypeAndLookupValueOrderByServiceNameAsc(userId, id.lookupType(), id.lookupValue());
+        Set<String> personalKeys = userSubs.stream()
                 .filter(s -> s.getStatus() != SubscriptionStatus.CANCELLED)
                 .map(s -> normalizeKey(s.getProvider(), s.getName()))
                 .collect(Collectors.toSet());
-        Set<String> trackedPersonalNames = existingPersonal.stream()
-                .filter(s -> s.getStatus() != SubscriptionStatus.CANCELLED)
-                .map(s -> s.getName().trim().toLowerCase(Locale.ROOT))
-                .collect(Collectors.toSet());
 
-        Set<String> trackedBusinessKeys = new HashSet<>();
-        UUID resolvedOrgId = resolveOptionalOrgId(userId, req.organizationId());
-        if (resolvedOrgId != null) {
-            licenseRepository.findByOrganizationId(resolvedOrgId).forEach(l -> {
-                trackedBusinessKeys.add(normalizeKey(l.getVendorName(), l.getSoftwareName()));
-                trackedBusinessKeys.add(l.getSoftwareName().trim().toLowerCase(Locale.ROOT));
-            });
+        for (DiscoveredSubscription d : userReceipts) {
+            String k = normalizeKey(d.getProviderName(), d.getServiceName());
+            deduplicated.putIfAbsent(k, new DiscoveredItemDto(
+                    d.getId(),
+                    d.getServiceName(),
+                    d.getProviderName(),
+                    d.getCategorySlug(),
+                    d.getCapabilityGroup(),
+                    d.getAmount(),
+                    d.getCurrency(),
+                    d.getBillingFrequency(),
+                    null,
+                    normalizeFutureDate(d.getNextBillingDate(), d.getBillingFrequency()),
+                    d.getStatus(),
+                    d.getPaymentMethodLabel(),
+                    d.getSourceLabel(),
+                    d.getTargetScope(),
+                    d.getSuggestedSeats(),
+                    d.getNotes(),
+                    id.lookupValue(),
+                    personalKeys.contains(k),
+                    false
+            ));
         }
 
-        List<DiscoveredItemDto> items = stored.stream()
-                .map(d -> {
-                    boolean addedPersonal = trackedPersonalKeys.contains(normalizeKey(d.getProviderName(), d.getServiceName()))
-                            || trackedPersonalNames.contains(d.getServiceName().trim().toLowerCase(Locale.ROOT));
-                    boolean addedBusiness = trackedBusinessKeys.contains(normalizeKey(d.getProviderName(), d.getServiceName()))
-                            || trackedBusinessKeys.contains(d.getServiceName().trim().toLowerCase(Locale.ROOT));
-                    return new DiscoveredItemDto(
-                            d.getId(),
-                            d.getServiceName(),
-                            d.getProviderName(),
-                            d.getCategorySlug(),
-                            d.getCapabilityGroup(),
-                            d.getAmount(),
-                            d.getCurrency(),
-                            d.getBillingFrequency(),
-                            normalizeFutureDate(d.getNextBillingDate(), d.getBillingFrequency()),
-                            d.getStatus(),
-                            d.getPaymentMethodLabel(),
-                            d.getSourceLabel(),
-                            d.getTargetScope(),
-                            d.getSuggestedSeats(),
-                            d.getNotes(),
-                            addedPersonal,
-                            addedBusiness
-                    );
-                })
-                .toList();
+        // 3. Real Business Organization Assignments & Vendor Contracts matching Email
+        if ("EMAIL".equals(id.lookupType())) {
+            collectOrgDirectoryMatches(userId, req.organizationId(), id.lookupValue(), personalKeys, deduplicated);
+        }
 
-        int alreadyCount = (int) items.stream().filter(DiscoveredItemDto::alreadyTrackedPersonal).count();
-        String note = "Matched " + items.size() + " active recurring service(s) for " + id.lookupValue()
-                + " in the SubTrack Discovery Directory. Select any subscription to add it to My Subscriptions.";
+        List<DiscoveredItemDto> results = new ArrayList<>(deduplicated.values());
+        int alreadyCount = (int) results.stream().filter(DiscoveredItemDto::alreadyTrackedPersonal).count();
+        String note = results.isEmpty()
+                ? "No active subscriptions linked to " + id.lookupValue() + " were found in your SubTrack account or organization directory. SubTrack never fabricates services — scan a real Jio/telecom SMS, email receipt, or bank CSV below to add your actual subscriptions."
+                : "Found " + results.size() + " verified active subscription(s) linked to " + id.lookupValue() + " in your SubTrack records.";
 
         return new DiscoverySearchResponse(
                 id.lookupValue(),
                 id.lookupType(),
-                items.size(),
+                results.size(),
                 alreadyCount,
                 note,
-                items
+                results
         );
+    }
+
+    public ScanTextResponse scanText(UUID userId, ScanTextRequest req) {
+        String text = req.text().trim();
+        NormalizedIdentifier linked = null;
+        if (req.linkedIdentifier() != null && !req.linkedIdentifier().isBlank()) {
+            linked = parseIdentifier(req.linkedIdentifier());
+        }
+        String linkedVal = linked != null ? linked.lookupValue() : null;
+        String linkedType = linked != null ? linked.lookupType() : "UNSPECIFIED";
+
+        List<Subscription> existing = subscriptionRepository.findByUserIdOrderByNextBillingDateAsc(userId);
+        Set<String> personalNames = existing.stream()
+                .filter(s -> s.getStatus() != SubscriptionStatus.CANCELLED)
+                .map(s -> s.getName().trim().toLowerCase(Locale.ROOT))
+                .collect(Collectors.toSet());
+
+        List<DiscoveredItemDto> parsed = List.of();
+        String extractor = "deterministic_receipt_parser";
+
+        if (geminiClientService.isConfigured()) {
+            Optional<GeminiClientService.RawJsonResult> aiRes = geminiClientService.generateRawJson(
+                    SCAN_SYSTEM_PROMPT,
+                    "RECEIPT_TEXT:\n" + text
+            );
+            if (aiRes.isPresent()) {
+                parsed = filterAiExtractedAgainstText(aiRes.get().root(), text, linkedVal, personalNames);
+                extractor = "gemini:" + aiRes.get().modelUsed();
+            }
+        }
+
+        if (parsed.isEmpty()) {
+            parsed = parseTextDeterministically(text, linkedVal, personalNames);
+        }
+
+        String note = parsed.isEmpty()
+                ? "No known active subscription or recurring charge was detected inside the text you pasted. Check the spelling or add your service directly with + Add Subscription."
+                : "Extracted " + parsed.size() + " subscription(s) strictly from the text you provided. Verify prices and click Add to My Subscriptions to save to Neon PostgreSQL.";
+
+        return new ScanTextResponse(linkedVal, linkedType, extractor, note, parsed);
     }
 
     @Transactional
     public DiscoveryImportResponse importSelections(UUID userId, DiscoveryImportRequest req, String ipAddress) {
-        List<DiscoveredSubscription> selected = discoveredRepository.findAllById(req.discoveryIds());
-        if (selected.isEmpty()) {
-            throw new AppException(HttpStatus.NOT_FOUND, "DISCOVERY_NOT_FOUND",
-                    "No matching discovery records found for the requested selection.");
-        }
-
         String targetMode = req.targetMode() != null
                 ? req.targetMode().trim().toUpperCase(Locale.ROOT)
                 : "PERSONAL";
 
-        if ("BUSINESS_LICENSE".equals(targetMode)) {
-            return importAsBusinessLicenses(userId, req.organizationId(), selected, ipAddress);
+        List<DirectImportItem> normalizedItems = new ArrayList<>();
+        if (req.items() != null && !req.items().isEmpty()) {
+            normalizedItems.addAll(req.items());
+        } else if (req.discoveryIds() != null && !req.discoveryIds().isEmpty()) {
+            List<DiscoveredSubscription> stored = discoveredRepository.findAllById(req.discoveryIds()).stream()
+                    .filter(d -> d.getOwnerUserId() == null || d.getOwnerUserId().equals(userId))
+                    .toList();
+            for (DiscoveredSubscription d : stored) {
+                normalizedItems.add(new DirectImportItem(
+                        d.getServiceName(),
+                        d.getProviderName(),
+                        d.getCategorySlug(),
+                        d.getCapabilityGroup(),
+                        d.getAmount(),
+                        d.getCurrency(),
+                        d.getBillingFrequency(),
+                        null,
+                        d.getNextBillingDate(),
+                        d.getStatus(),
+                        d.getPaymentMethodLabel(),
+                        d.getSourceLabel(),
+                        d.getSuggestedSeats(),
+                        d.getNotes(),
+                        "EMAIL".equals(d.getLookupType()) ? d.getLookupValue() : null,
+                        "MOBILE".equals(d.getLookupType()) ? d.getLookupValue() : null
+                ));
+            }
         }
-        return importAsPersonalSubscriptions(userId, selected);
+
+        if (normalizedItems.isEmpty()) {
+            throw new AppException(HttpStatus.BAD_REQUEST, "NOTHING_TO_IMPORT",
+                    "Select or extract at least one valid subscription to import.");
+        }
+
+        if ("BUSINESS_LICENSE".equals(targetMode)) {
+            return importAsBusinessLicenses(userId, req.organizationId(), normalizedItems, ipAddress);
+        }
+        return importAsPersonalSubscriptions(userId, normalizedItems);
     }
 
-    private DiscoveryImportResponse importAsPersonalSubscriptions(UUID userId, List<DiscoveredSubscription> selected) {
+    private void collectOrgDirectoryMatches(
+            UUID userId,
+            UUID requestedOrgId,
+            String email,
+            Set<String> personalKeys,
+            Map<String, DiscoveredItemDto> out
+    ) {
+        List<UUID> orgIds;
+        if (requestedOrgId != null) {
+            authzService.requireMembership(requestedOrgId, userId);
+            orgIds = List.of(requestedOrgId);
+        } else {
+            orgIds = memberRepository.findByUserId(userId).stream()
+                    .map(OrganizationMember::getOrganizationId)
+                    .distinct()
+                    .toList();
+        }
+
+        for (UUID orgId : orgIds) {
+            String orgName = organizationRepository.findById(orgId).map(Organization::getName).orElse("Organization");
+            Map<UUID, BusinessLicense> licById = licenseRepository.findByOrganizationId(orgId).stream()
+                    .collect(Collectors.toMap(BusinessLicense::getId, l -> l));
+
+            List<OrganizationMember> matchingMembers = memberRepository.findByOrganizationId(orgId).stream()
+                    .filter(m -> m.getEmail().equalsIgnoreCase(email))
+                    .toList();
+
+            if (!matchingMembers.isEmpty()) {
+                Set<UUID> memberIds = matchingMembers.stream().map(OrganizationMember::getId).collect(Collectors.toSet());
+                for (LicenseAssignment asg : assignmentRepository.findByOrganizationId(orgId)) {
+                    if (!memberIds.contains(asg.getEmployeeId())) continue;
+                    BusinessLicense lic = licById.get(asg.getLicenseId());
+                    if (lic == null || "CANCELLED".equalsIgnoreCase(lic.getStatus())) continue;
+                    SubscriptionStatus licStatus = "TRIAL".equalsIgnoreCase(lic.getStatus())
+                            ? SubscriptionStatus.TRIAL : SubscriptionStatus.ACTIVE;
+                    String k = normalizeKey(lic.getVendorName(), lic.getSoftwareName());
+                    out.putIfAbsent(k, new DiscoveredItemDto(
+                            lic.getId(),
+                            lic.getSoftwareName(),
+                            lic.getVendorName(),
+                            "cat-productivity",
+                            CapabilityGroup.PRODUCTIVITY_SUITE,
+                            lic.getCostPerLicense(),
+                            lic.getCurrency(),
+                            lic.getBillingCycle(),
+                            null,
+                            normalizeFutureDate(lic.getRenewalDate(), lic.getBillingCycle()),
+                            licStatus,
+                            "Corporate Billing",
+                            "Assigned Seat · " + orgName,
+                            "BUSINESS",
+                            lic.getTotalLicenses(),
+                            "Active license assigned to " + email + " in " + orgName,
+                            email,
+                            personalKeys.contains(k),
+                            true
+                    ));
+                }
+            }
+
+            for (Contract c : contractRepository.findByOrganizationIdOrderByRenewalDateAsc(orgId)) {
+                if (!c.getContactEmail().equalsIgnoreCase(email)) continue;
+                String k = normalizeKey(c.getVendorName(), c.getContractName());
+                out.putIfAbsent(k, new DiscoveredItemDto(
+                        c.getId(),
+                        c.getContractName(),
+                        c.getVendorName(),
+                        "cat-productivity",
+                        CapabilityGroup.PRODUCTIVITY_SUITE,
+                        c.getContractValue(),
+                        c.getCurrency(),
+                        BillingFrequency.YEARLY,
+                        null,
+                        c.getRenewalDate(),
+                        SubscriptionStatus.ACTIVE,
+                        "Vendor Contract Invoice",
+                        "Vendor Contract · " + orgName,
+                        "BUSINESS",
+                        1,
+                        "Active vendor agreement with contact " + email,
+                        email,
+                        personalKeys.contains(k),
+                        true
+                ));
+            }
+        }
+    }
+
+    private List<DiscoveredItemDto> filterAiExtractedAgainstText(
+            JsonNode root,
+            String sourceText,
+            String linkedVal,
+            Set<String> personalNames
+    ) {
+        JsonNode items = root.path("items");
+        if (!items.isArray()) return List.of();
+        String lowerSource = sourceText.toLowerCase(Locale.ROOT);
+        List<DiscoveredItemDto> results = new ArrayList<>();
+        LocalDate today = LocalDate.now();
+
+        for (JsonNode item : items) {
+            String name = item.path("serviceName").asText("").trim();
+            String provider = item.path("provider").asText("").trim();
+            if (name.isEmpty()) continue;
+
+            // Grounding guard: verify at least one meaningful word from serviceName or provider exists in the user's text
+            if (!isMentionedInText(name, provider, lowerSource)) {
+                continue;
+            }
+
+            CapabilityGroup group = parseCapability(item.path("capabilityGroup").asText("OTHER"));
+            CurrencyCode cur = parseCurrency(item.path("currency").asText("INR"));
+            BillingFrequency freq = parseFrequency(item.path("billingFrequency").asText("MONTHLY"));
+            Integer customDays = item.path("customIntervalDays").isInt() ? item.get("customIntervalDays").asInt() : null;
+            if (freq == BillingFrequency.CUSTOM && (customDays == null || customDays < 1)) {
+                customDays = 84;
+            }
+            BigDecimal amount = item.path("amount").isNumber()
+                    ? BigDecimal.valueOf(item.get("amount").asDouble()).setScale(2, java.math.RoundingMode.HALF_UP)
+                    : new BigDecimal("199.00");
+            if (amount.compareTo(new BigDecimal("0.01")) < 0) {
+                amount = new BigDecimal("1.00");
+            }
+            SubscriptionStatus status = "TRIAL".equalsIgnoreCase(item.path("status").asText())
+                    ? SubscriptionStatus.TRIAL : SubscriptionStatus.ACTIVE;
+
+            results.add(new DiscoveredItemDto(
+                    UUID.randomUUID(),
+                    name,
+                    provider.isEmpty() ? name : provider,
+                    CATEGORY_BY_GROUP.getOrDefault(group, "cat-productivity"),
+                    group,
+                    amount,
+                    cur,
+                    freq,
+                    customDays,
+                    today.plusDays(freq == BillingFrequency.CUSTOM && customDays != null ? customDays : 30),
+                    status,
+                    item.path("paymentMethodLabel").asText("Scanned Receipt"),
+                    "Scanned from Provided Receipt",
+                    "PERSONAL",
+                    1,
+                    item.path("notes").asText("Extracted from pasted billing text"),
+                    linkedVal,
+                    personalNames.contains(name.toLowerCase(Locale.ROOT)),
+                    false
+            ));
+        }
+        return results;
+    }
+
+    private List<DiscoveredItemDto> parseTextDeterministically(
+            String rawText,
+            String linkedVal,
+            Set<String> personalNames
+    ) {
+        String[] segments = rawText.split("[\\r\\n,;]+");
+        Map<String, DiscoveredItemDto> found = new LinkedHashMap<>();
+        LocalDate today = LocalDate.now();
+
+        for (String seg : segments) {
+            String cleanSeg = seg.trim();
+            if (cleanSeg.isEmpty()) continue;
+            String lower = cleanSeg.toLowerCase(Locale.ROOT);
+
+            for (BrandRule rule : KNOWN_BRANDS) {
+                boolean hit = rule.keywords().stream().anyMatch(lower::contains);
+                if (!hit) continue;
+
+                AmountAndCurrency parsedMoney = extractAmount(cleanSeg, rule.defaultAmount(), rule.currency());
+                BillingFrequency freq = extractFrequency(lower, rule.frequency());
+                Integer customDays = freq == BillingFrequency.CUSTOM ? extractDays(lower, 84) : null;
+                boolean isRechargeBundle = lower.contains("recharge") || lower.contains("claimed") || lower.contains("jio");
+                String displayName = rule.serviceName();
+                if (rule.serviceName().startsWith("JioHotstar") && lower.contains("jio")) {
+                    displayName = "JioHotstar (Jio Recharge Bundle)";
+                }
+
+                found.putIfAbsent(displayName.toLowerCase(Locale.ROOT), new DiscoveredItemDto(
+                        UUID.randomUUID(),
+                        displayName,
+                        rule.provider(),
+                        rule.categorySlug(),
+                        rule.capabilityGroup(),
+                        parsedMoney.amount(),
+                        parsedMoney.currency(),
+                        freq,
+                        customDays,
+                        today.plusDays(freq == BillingFrequency.CUSTOM && customDays != null ? customDays : 30),
+                        lower.contains("trial") ? SubscriptionStatus.TRIAL : SubscriptionStatus.ACTIVE,
+                        isRechargeBundle ? "Jio / Telecom Recharge" : "Scanned Receipt",
+                        rule.sourceLabel(),
+                        "PERSONAL",
+                        1,
+                        cleanSeg.length() > 180 ? cleanSeg.substring(0, 180) : cleanSeg,
+                        linkedVal,
+                        personalNames.contains(displayName.toLowerCase(Locale.ROOT)),
+                        false
+                ));
+            }
+        }
+        return new ArrayList<>(found.values());
+    }
+
+    private DiscoveryImportResponse importAsPersonalSubscriptions(UUID userId, List<DirectImportItem> selected) {
         List<Subscription> existing = subscriptionRepository.findByUserIdOrderByNextBillingDateAsc(userId);
         Set<String> existingKeys = existing.stream()
                 .filter(s -> s.getStatus() != SubscriptionStatus.CANCELLED)
@@ -266,31 +638,37 @@ public class DiscoveryService {
         int skipped = 0;
         LocalDate today = LocalDate.now();
 
-        for (DiscoveredSubscription d : selected) {
-            String key = normalizeKey(d.getProviderName(), d.getServiceName());
-            String nameKey = d.getServiceName().trim().toLowerCase(Locale.ROOT);
+        for (DirectImportItem item : selected) {
+            String key = normalizeKey(item.provider(), item.serviceName());
+            String nameKey = item.serviceName().trim().toLowerCase(Locale.ROOT);
             if (!existingKeys.add(key) || !existingNames.add(nameKey)) {
                 skipped++;
                 continue;
             }
-            LocalDate next = normalizeFutureDate(d.getNextBillingDate(), d.getBillingFrequency());
-            LocalDate start = today.minusDays(14);
+            BillingFrequency freq = item.billingFrequency() != null ? item.billingFrequency() : BillingFrequency.MONTHLY;
+            Integer customDays = freq == BillingFrequency.CUSTOM
+                    ? (item.customIntervalDays() != null && item.customIntervalDays() >= 1 ? item.customIntervalDays() : 84)
+                    : null;
+            LocalDate next = normalizeFutureDate(item.nextBillingDate(), freq);
             SubscriptionRequest subReq = new SubscriptionRequest(
-                    d.getServiceName(),
-                    d.getProviderName(),
-                    d.getCategorySlug(),
-                    d.getCapabilityGroup(),
-                    d.getAmount(),
-                    d.getCurrency(),
-                    d.getBillingFrequency(),
-                    null,
-                    start,
+                    item.serviceName().trim(),
+                    item.provider().trim(),
+                    item.categoryId(),
+                    item.capabilityGroup(),
+                    item.amount(),
+                    item.currency(),
+                    freq,
+                    customDays,
+                    today,
                     next,
-                    d.getPaymentMethodLabel(),
-                    d.getStatus(),
+                    item.paymentMethodLabel() != null && !item.paymentMethodLabel().isBlank()
+                            ? item.paymentMethodLabel().trim() : "Verified Entry",
+                    item.status() != null ? item.status() : SubscriptionStatus.ACTIVE,
                     true,
                     3,
-                    "Linked via " + d.getSourceLabel() + " (" + d.getLookupValue() + ")"
+                    item.notes(),
+                    item.linkedEmail(),
+                    item.linkedPhone()
             );
             created.add(subscriptionService.create(userId, subReq));
         }
@@ -301,7 +679,7 @@ public class DiscoveryService {
     private DiscoveryImportResponse importAsBusinessLicenses(
             UUID userId,
             UUID requestedOrgId,
-            List<DiscoveredSubscription> selected,
+            List<DirectImportItem> selected,
             String ipAddress
     ) {
         Organization org = resolveOrProvisionOrganization(userId, requestedOrgId);
@@ -316,29 +694,29 @@ public class DiscoveryService {
         List<BusinessLicense> created = new ArrayList<>();
         int skipped = 0;
 
-        for (DiscoveredSubscription d : selected) {
-            String key = normalizeKey(d.getProviderName(), d.getServiceName());
+        for (DirectImportItem item : selected) {
+            String key = normalizeKey(item.provider(), item.serviceName());
             if (!existingKeys.add(key)) {
                 skipped++;
                 continue;
             }
-            int seats = Math.max(1, d.getSuggestedSeats());
-            LocalDate next = normalizeFutureDate(d.getNextBillingDate(), d.getBillingFrequency());
-            BillingFrequency cycle = d.getBillingFrequency() == BillingFrequency.YEARLY
-                    || d.getBillingFrequency() == BillingFrequency.QUARTERLY
-                    ? d.getBillingFrequency()
+            int seats = item.suggestedSeats() != null ? Math.max(1, item.suggestedSeats()) : 1;
+            LocalDate next = normalizeFutureDate(item.nextBillingDate(), item.billingFrequency());
+            BillingFrequency cycle = item.billingFrequency() == BillingFrequency.YEARLY
+                    || item.billingFrequency() == BillingFrequency.QUARTERLY
+                    ? item.billingFrequency()
                     : BillingFrequency.MONTHLY;
 
             BusinessLicense lic = licenseService.createPool(
                     org.getId(),
                     userId,
-                    d.getServiceName(),
-                    d.getProviderName(),
+                    item.serviceName(),
+                    item.provider(),
                     deptId,
                     "PER_SEAT",
                     seats,
-                    d.getAmount(),
-                    d.getCurrency(),
+                    item.amount(),
+                    item.currency(),
                     cycle,
                     next,
                     ipAddress != null ? ipAddress : "127.0.0.1"
@@ -347,15 +725,6 @@ public class DiscoveryService {
         }
 
         return new DiscoveryImportResponse(created.size(), skipped, org.getId(), org.getName(), List.of(), created);
-    }
-
-    private UUID resolveOptionalOrgId(UUID userId, UUID requestedOrgId) {
-        if (requestedOrgId != null) {
-            authzService.requireMembership(requestedOrgId, userId);
-            return requestedOrgId;
-        }
-        List<OrganizationMember> memberships = memberRepository.findByUserId(userId);
-        return memberships.isEmpty() ? null : memberships.getFirst().getOrganizationId();
     }
 
     private Organization resolveOrProvisionOrganization(UUID userId, UUID requestedOrgId) {
@@ -414,64 +783,76 @@ public class DiscoveryService {
         return departmentRepository.save(dept);
     }
 
-    private List<DiscoveredSubscription> seedAndPersistDiscoverySet(NormalizedIdentifier id, String scope) {
-        List<TemplateDef> pool = selectTemplates(id, scope);
-        int hash = Math.abs(id.lookupValue().hashCode());
-        int count = Math.min(pool.size(), 4 + (hash % 2));
-        int startIndex = hash % pool.size();
+    private record AmountAndCurrency(BigDecimal amount, CurrencyCode currency) {}
 
-        Instant now = Instant.now();
-        LocalDate today = LocalDate.now();
-        List<DiscoveredSubscription> created = new ArrayList<>();
-
-        for (int i = 0; i < count; i++) {
-            TemplateDef tpl = pool.get((startIndex + i) % pool.size());
-            DiscoveredSubscription rec = new DiscoveredSubscription();
-            rec.setId(UUID.randomUUID());
-            rec.setLookupType(id.lookupType());
-            rec.setLookupValue(id.lookupValue());
-            rec.setServiceName(tpl.serviceName());
-            rec.setProviderName(tpl.provider());
-            rec.setCategorySlug(tpl.categorySlug());
-            rec.setCapabilityGroup(tpl.capabilityGroup());
-            rec.setAmount(new BigDecimal(tpl.amount()));
-            rec.setCurrency(tpl.currency());
-            rec.setBillingFrequency(tpl.frequency());
-            rec.setNextBillingDate(today.plusDays(tpl.offsetDays()));
-            rec.setStatus(tpl.status());
-            rec.setPaymentMethodLabel(tpl.paymentLabel());
-            rec.setSourceLabel(tpl.sourceLabel());
-            rec.setTargetScope(tpl.targetScope());
-            rec.setSuggestedSeats(tpl.suggestedSeats());
-            rec.setNotes(tpl.notes());
-            rec.setCreatedAt(now);
-            created.add(rec);
+    private static AmountAndCurrency extractAmount(String text, String defaultVal, CurrencyCode defaultCur) {
+        Matcher mUsd = AMOUNT_USD_PATTERN.matcher(text);
+        if (mUsd.find()) {
+            return new AmountAndCurrency(new BigDecimal(mUsd.group(1)), CurrencyCode.USD);
         }
-
-        created.sort(Comparator.comparing(DiscoveredSubscription::getServiceName));
-        return discoveredRepository.saveAll(created);
+        Matcher mInr = AMOUNT_INR_PATTERN.matcher(text);
+        if (mInr.find()) {
+            return new AmountAndCurrency(new BigDecimal(mInr.group(1)), CurrencyCode.INR);
+        }
+        Matcher mPlain = PLAIN_AMOUNT_PATTERN.matcher(text);
+        while (mPlain.find()) {
+            BigDecimal val = new BigDecimal(mPlain.group(1));
+            if (val.compareTo(new BigDecimal("2000")) >= 0 && val.compareTo(new BigDecimal("2035")) <= 0) {
+                continue; // Avoid picking a year like 2026 as price
+            }
+            if (val.compareTo(new BigDecimal("1000000")) > 0) {
+                continue; // Avoid picking a 10-digit phone number as price
+            }
+            return new AmountAndCurrency(val, defaultCur);
+        }
+        return new AmountAndCurrency(new BigDecimal(defaultVal), defaultCur);
     }
 
-    private static List<TemplateDef> selectTemplates(NormalizedIdentifier id, String scope) {
-        if ("MOBILE".equals(id.lookupType())) {
-            return MOBILE_TEMPLATES;
+    private static BillingFrequency extractFrequency(String lower, BillingFrequency fallback) {
+        if (lower.contains("year") || lower.contains("annual")) return BillingFrequency.YEARLY;
+        if (lower.contains("quarter")) return BillingFrequency.QUARTERLY;
+        if (lower.contains("week")) return BillingFrequency.WEEKLY;
+        if (lower.contains("day")) return BillingFrequency.CUSTOM;
+        if (lower.contains("month") || lower.contains("/mo")) return BillingFrequency.MONTHLY;
+        return fallback;
+    }
+
+    private static int extractDays(String lower, int fallback) {
+        Matcher m = Pattern.compile("(\\d{1,3})\\s*days?").matcher(lower);
+        if (m.find()) {
+            int d = Integer.parseInt(m.group(1));
+            if (d >= 1 && d <= 365) return d;
         }
-        String domain = id.lookupValue().substring(id.lookupValue().indexOf('@') + 1);
-        if ("BUSINESS".equals(scope) || !CONSUMER_DOMAINS.contains(domain)) {
-            if (!CONSUMER_DOMAINS.contains(domain)) {
-                return BUSINESS_EMAIL_TEMPLATES;
+        return fallback;
+    }
+
+    private static boolean isMentionedInText(String name, String provider, String lowerSource) {
+        for (String token : (name + " " + provider).toLowerCase(Locale.ROOT).split("[^a-z0-9]+")) {
+            if (token.length() >= 3 && !Set.of("the", "pro", "plus", "plan", "bundle", "via", "subscription", "team", "india").contains(token)) {
+                if (lowerSource.contains(token)) return true;
             }
-            List<TemplateDef> combined = new ArrayList<>();
-            combined.addAll(BUSINESS_EMAIL_TEMPLATES.subList(0, 3));
-            combined.addAll(PERSONAL_EMAIL_TEMPLATES.subList(0, 3));
-            return combined;
         }
-        return PERSONAL_EMAIL_TEMPLATES;
+        return false;
+    }
+
+    private static CapabilityGroup parseCapability(String raw) {
+        try { return CapabilityGroup.valueOf(raw.trim().toUpperCase(Locale.ROOT)); }
+        catch (Exception ignored) { return CapabilityGroup.OTHER; }
+    }
+
+    private static CurrencyCode parseCurrency(String raw) {
+        try { return CurrencyCode.valueOf(raw.trim().toUpperCase(Locale.ROOT)); }
+        catch (Exception ignored) { return CurrencyCode.INR; }
+    }
+
+    private static BillingFrequency parseFrequency(String raw) {
+        try { return BillingFrequency.valueOf(raw.trim().toUpperCase(Locale.ROOT)); }
+        catch (Exception ignored) { return BillingFrequency.MONTHLY; }
     }
 
     private static LocalDate normalizeFutureDate(LocalDate stored, BillingFrequency freq) {
         LocalDate today = LocalDate.now();
-        if (stored == null) return today.plusDays(7);
+        if (stored == null) return today.plusDays(14);
         LocalDate candidate = stored;
         int guard = 0;
         while (!candidate.isAfter(today) && guard++ < 24) {

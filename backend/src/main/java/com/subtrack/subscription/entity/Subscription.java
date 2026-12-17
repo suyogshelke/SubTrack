@@ -69,6 +69,12 @@ public class Subscription {
     @Column(columnDefinition = "TEXT")
     private String notes;
 
+    @Column(name = "linked_email", length = 190)
+    private String linkedEmail;
+
+    @Column(name = "linked_phone", length = 32)
+    private String linkedPhone;
+
     @Column(name = "logo_color", nullable = false, length = 16)
     private String logoColor = "#9B8CFF";
 
@@ -115,6 +121,10 @@ public class Subscription {
     public void setReminderDaysBefore(int reminderDaysBefore) { this.reminderDaysBefore = reminderDaysBefore; }
     public String getNotes() { return notes; }
     public void setNotes(String notes) { this.notes = notes; }
+    public String getLinkedEmail() { return linkedEmail; }
+    public void setLinkedEmail(String linkedEmail) { this.linkedEmail = linkedEmail; }
+    public String getLinkedPhone() { return linkedPhone; }
+    public void setLinkedPhone(String linkedPhone) { this.linkedPhone = linkedPhone; }
     public String getLogoColor() { return logoColor; }
     public void setLogoColor(String logoColor) { this.logoColor = logoColor; }
     public String getLogoBadge() { return logoBadge; }

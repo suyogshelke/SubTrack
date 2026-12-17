@@ -26,6 +26,14 @@ public class DiscoveryController {
         return ApiResponse.ok(discoveryService.search(principal.getUserId(), req));
     }
 
+    @PostMapping("/scan-text")
+    public ApiResponse<ScanTextResponse> scanText(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @Valid @RequestBody ScanTextRequest req
+    ) {
+        return ApiResponse.ok(discoveryService.scanText(principal.getUserId(), req));
+    }
+
     @PostMapping("/import")
     public ApiResponse<DiscoveryImportResponse> importSelections(
             @AuthenticationPrincipal UserPrincipal principal,

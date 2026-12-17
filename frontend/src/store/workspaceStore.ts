@@ -14,7 +14,11 @@ import {
   SEED_SUBSCRIPTIONS,
 } from '@/data/seedData';
 import { executeAiQuery } from '@/lib/aiAssistantEngine';
-import { searchLocalDiscovery } from '@/lib/discoveryEngine';
+import {
+  normalizeMobileOrNull,
+  scanTextLocal,
+  searchLocalDiscovery,
+} from '@/lib/discoveryEngine';
 import { ApiRequestError, getStoredTokens, hasRemoteBackend } from '@/services/api';
 import {
   apiAskAi,
@@ -44,6 +48,7 @@ import {
   apiMarkNotificationRead,
   apiPatchSubscriptionAction,
   apiRegister,
+  apiScanDiscoveryText,
   apiSearchDiscovery,
   apiUnassignSeat,
   apiUpdateContractApproval,
@@ -66,6 +71,7 @@ import type {
   OrganizationMember,
   OrgRole,
   PaymentRecord,
+  ScanTextResponse,
   Subscription,
   SubscriptionStatus,
   VendorContract,
@@ -137,6 +143,11 @@ interface WorkspaceState {
     query: string,
     scope?: 'PERSONAL' | 'BUSINESS',
   ) => Promise<DiscoverySearchResponse>;
+  scanDiscoveryText: (
+    text: string,
+    linkedIdentifier?: string | null,
+    scope?: 'PERSONAL' | 'BUSINESS',
+  ) => Promise<ScanTextResponse>;
   importDiscoveryItems: (
     items: DiscoveredSubscriptionItem[],
     targetMode: 'PERSONAL' | 'BUSINESS_LICENSE',
@@ -527,58 +538,125 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         if (!isMissingEndpointError(err)) {
           throw err;
         }
-        return searchLocalDiscovery(query, resolvedScope, state.subscriptions, state.licenses);
+        return searchLocalDiscovery(
+          query,
+          resolvedScope,
+          state.subscriptions,
+          state.licenses,
+          state.members,
+          state.assignments,
+          state.contracts,
+          state.session.userEmail,
+        );
       }
     }
-    return searchLocalDiscovery(query, resolvedScope, state.subscriptions, state.licenses);
+    return searchLocalDiscovery(
+      query,
+      resolvedScope,
+      state.subscriptions,
+      state.licenses,
+      state.members,
+      state.assignments,
+      state.contracts,
+      state.session.userEmail,
+    );
+  },
+
+  scanDiscoveryText: async (text, linkedIdentifier, scope) => {
+    const state = get();
+    const resolvedScope = scope ?? state.environment;
+    if (state.session.backendMode && hasRemoteBackend()) {
+      try {
+        return await apiScanDiscoveryText({
+          text,
+          linkedIdentifier: linkedIdentifier || null,
+          scope: resolvedScope,
+        });
+      } catch (err) {
+        if (!isMissingEndpointError(err)) {
+          throw err;
+        }
+        return scanTextLocal(text, linkedIdentifier, state.subscriptions);
+      }
+    }
+    return scanTextLocal(text, linkedIdentifier, state.subscriptions);
   },
 
   importDiscoveryItems: async (items, targetMode) => {
     const state = get();
-    if (state.session.backendMode && hasRemoteBackend()) {
-      const hasLocalOnlyItems = items.some((i) => i.id.startsWith('disc-'));
-      if (!hasLocalOnlyItems) {
-        try {
-          const res = await apiImportDiscoveredSubscriptions({
-            discoveryIds: items.map((i) => i.id),
-            organizationId: state.session.organizationId,
-            targetMode,
-          });
+    const resolveLinkedFields = (item: DiscoveredSubscriptionItem) => {
+      const id = item.linkedIdentifier?.trim() || '';
+      if (!id) return { linkedEmail: null, linkedPhone: null };
+      if (id.includes('@')) return { linkedEmail: id.toLowerCase(), linkedPhone: null };
+      return { linkedEmail: null, linkedPhone: normalizeMobileOrNull(id) };
+    };
 
-          if (res.importedSubscriptions.length > 0) {
-            set((s) => ({
-              subscriptions: [...res.importedSubscriptions, ...s.subscriptions],
-            }));
-          }
-          if (res.importedLicenses.length > 0 || res.organizationId) {
-            set((s) => ({
-              licenses: [...res.importedLicenses, ...s.licenses],
-              session: res.organizationId
-                ? {
-                    ...s.session,
-                    organizationId: res.organizationId,
-                    organizationName: res.organizationName ?? s.session.organizationName,
-                  }
-                : s.session,
-            }));
-            void get().hydrateFromBackend();
-          }
-          get().pushToast({
-            title:
-              res.importedCount > 0
-                ? `Added ${res.importedCount} ${targetMode === 'BUSINESS_LICENSE' ? 'license(s)' : 'subscription(s)'}`
-                : 'Already tracked on your dashboard',
-            description:
-              res.skippedDuplicates > 0
-                ? `${res.skippedDuplicates} duplicate(s) skipped`
-                : 'Saved to PostgreSQL',
-            variant: res.importedCount > 0 ? 'success' : 'info',
-          });
-          return res;
-        } catch (err) {
-          if (!isMissingEndpointError(err)) {
-            throw err;
-          }
+    if (state.session.backendMode && hasRemoteBackend()) {
+      const mappedDirectItems = items.map((item) => {
+        const { linkedEmail, linkedPhone } = resolveLinkedFields(item);
+        return {
+          serviceName: item.serviceName,
+          provider: item.provider,
+          categoryId: item.categoryId,
+          capabilityGroup: item.capabilityGroup,
+          amount: item.amount,
+          currency: item.currency,
+          billingFrequency: item.billingFrequency,
+          customIntervalDays: item.customIntervalDays ?? null,
+          nextBillingDate: item.nextBillingDate,
+          status: item.status,
+          paymentMethodLabel: item.paymentMethodLabel,
+          sourceLabel: item.sourceLabel,
+          suggestedSeats: item.suggestedSeats,
+          notes:
+            linkedEmail || linkedPhone
+              ? `${item.notes ? item.notes + ' · ' : ''}Linked account: ${linkedEmail ?? linkedPhone}`
+              : item.notes,
+          linkedEmail,
+          linkedPhone,
+        };
+      });
+
+      try {
+        const res = await apiImportDiscoveredSubscriptions({
+          items: mappedDirectItems,
+          organizationId: state.session.organizationId,
+          targetMode,
+        });
+
+        if (res.importedSubscriptions.length > 0) {
+          set((s) => ({
+            subscriptions: [...res.importedSubscriptions, ...s.subscriptions],
+          }));
+        }
+        if (res.importedLicenses.length > 0 || res.organizationId) {
+          set((s) => ({
+            licenses: [...res.importedLicenses, ...s.licenses],
+            session: res.organizationId
+              ? {
+                  ...s.session,
+                  organizationId: res.organizationId,
+                  organizationName: res.organizationName ?? s.session.organizationName,
+                }
+              : s.session,
+          }));
+          void get().hydrateFromBackend();
+        }
+        get().pushToast({
+          title:
+            res.importedCount > 0
+              ? `Added ${res.importedCount} ${targetMode === 'BUSINESS_LICENSE' ? 'license(s)' : 'subscription(s)'}`
+              : 'Already tracked on your dashboard',
+          description:
+            res.skippedDuplicates > 0
+              ? `${res.skippedDuplicates} duplicate(s) skipped`
+              : 'Saved to PostgreSQL',
+          variant: res.importedCount > 0 ? 'success' : 'info',
+        });
+        return res;
+      } catch (err) {
+        if (!isMissingEndpointError(err)) {
+          throw err;
         }
       }
 
@@ -656,6 +734,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           continue;
         }
         existingSubNames.add(item.serviceName.trim().toLowerCase());
+        const { linkedEmail, linkedPhone } = resolveLinkedFields(item);
+        const linkNote =
+          linkedEmail || linkedPhone
+            ? `Linked account: ${linkedEmail ?? linkedPhone}`
+            : item.notes || `Linked via ${item.sourceLabel}`;
         toCreate.push({
           name: item.serviceName,
           provider: item.provider,
@@ -664,14 +747,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           amount: item.amount,
           currency: item.currency,
           billingFrequency: item.billingFrequency,
-          customIntervalDays: null,
+          customIntervalDays: item.customIntervalDays ?? null,
           startDate: todayIso,
           nextBillingDate: item.nextBillingDate,
           paymentMethodLabel: item.paymentMethodLabel,
           status: item.status,
           reminderEnabled: true,
           reminderDaysBefore: 3,
-          notes: item.notes || `Linked via ${item.sourceLabel}`,
+          notes: item.notes ? `${item.notes} · ${linkNote}` : linkNote,
+          linkedEmail,
+          linkedPhone,
         });
       }
       const createdSubs = toCreate.length > 0 ? await apiImportBatchSubscriptions(toCreate) : [];
@@ -759,6 +844,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         continue;
       }
       existingSubNames.add(item.serviceName.trim().toLowerCase());
+      const { linkedEmail, linkedPhone } = resolveLinkedFields(item);
       createdSubs.push({
         id: `sub-${crypto.randomUUID().slice(0, 8)}`,
         name: item.serviceName,
@@ -768,6 +854,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         amount: item.amount,
         currency: item.currency,
         billingFrequency: item.billingFrequency,
+        customIntervalDays: item.customIntervalDays ?? undefined,
         startDate: state.referenceDate,
         nextBillingDate: item.nextBillingDate,
         paymentMethodLabel: item.paymentMethodLabel,
@@ -775,6 +862,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         reminderEnabled: true,
         reminderDaysBefore: 3,
         notes: item.notes,
+        linkedEmail,
+        linkedPhone,
         ...makeBadge(item.serviceName),
         createdAt: now,
         updatedAt: now,

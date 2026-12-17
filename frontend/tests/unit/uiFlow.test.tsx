@@ -124,7 +124,7 @@ describe('SubTrack All Prototype Screens', () => {
     });
   });
 
-  it('discovers subscriptions by mobile number and email on Personal and Business dashboards', async () => {
+  it('never fabricates unlinked mobile subscriptions and accurately extracts and links scanned Jio/Google/Canva receipts', async () => {
     const initialSubCount = useWorkspaceStore.getState().subscriptions.length;
 
     const { unmount } = render(
@@ -133,50 +133,65 @@ describe('SubTrack All Prototype Screens', () => {
       </MemoryRouter>,
     );
 
+    // 1. Unlinked mobile returns 0 (never fake Spotify or YouTube!)
     const searchInput = screen.getByRole('textbox', {
       name: /Search subscriptions by email ID or mobile number/i,
     });
-    fireEvent.change(searchInput, { target: { value: '9876543210' } });
+    fireEvent.change(searchInput, { target: { value: '8275853597' } });
     fireEvent.click(screen.getByRole('button', { name: /^Search Subscriptions$/i }));
 
     await waitFor(() => {
-      expect(screen.getAllByText(/\+919876543210/i).length).toBeGreaterThan(0);
+      expect(screen.getByText(/0 verified active subscription\(s\) for/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/Spotify Premium Individual/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/YouTube Premium/i)).not.toBeInTheDocument();
+
+    // 2. Scan real Jio ₹399 + JioHotstar SMS -> extracts ONLY JioHotstar and adds linked to mobile
+    fireEvent.click(screen.getByRole('button', { name: /Scan Receipt \/ SMS \/ CSV/i }));
+    const scanBox = screen.getByRole('textbox', {
+      name: /Paste receipt SMS or email text to scan/i,
+    });
+    fireEvent.change(scanBox, {
+      target: { value: 'Claimed JioHotstar on Jio recharge 399; Google One 130 monthly; Canva Pro 499 monthly' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^Extract Active Subscriptions$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Extracted 3 subscription\(s\) from your input/i)).toBeInTheDocument();
     });
 
     const addButtons = screen.getAllByRole('button', { name: /^Add to My Subscriptions$/i });
-    expect(addButtons.length).toBeGreaterThan(0);
+    expect(addButtons.length).toBe(3);
     fireEvent.click(addButtons[0]);
 
     await waitFor(() => {
       expect(useWorkspaceStore.getState().subscriptions.length).toBe(initialSubCount + 1);
     });
+
+    // 3. Switching back to Search now finds the newly linked subscription for 8275853597
+    fireEvent.click(screen.getByRole('button', { name: /^Search by Email \/ Mobile$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Search Subscriptions$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/1 verified active subscription\(s\) for/i)).toBeInTheDocument();
+    });
     unmount();
 
-    const initialLicCount = useWorkspaceStore.getState().licenses.length;
+    // 4. Business dashboard searches teammate email from org directory and finds assigned real licenses
     const bizRender = render(
       <MemoryRouter>
         <BusinessDashboardPage />
       </MemoryRouter>,
     );
-
+    const memberEmail = useWorkspaceStore.getState().members[0]?.email ?? 'aarav@acmefintech.in';
     const bizInput = screen.getByRole('textbox', {
       name: /Search subscriptions by email ID or mobile number/i,
     });
-    fireEvent.change(bizInput, { target: { value: 'founder@novapay.in' } });
+    fireEvent.change(bizInput, { target: { value: memberEmail } });
     fireEvent.click(screen.getByRole('button', { name: /^Search Subscriptions$/i }));
 
     await waitFor(() => {
-      expect(screen.getAllByText(/founder@novapay\.in/i).length).toBeGreaterThan(0);
-    });
-
-    const bizAddButtons = screen.getAllByRole('button', { name: /^Add to My Subscriptions$/i });
-    expect(bizAddButtons.length).toBeGreaterThan(0);
-
-    const orgLicButtons = screen.getAllByRole('button', { name: /\+ Org License/i });
-    expect(orgLicButtons.length).toBeGreaterThan(0);
-    fireEvent.click(orgLicButtons[0]);
-    await waitFor(() => {
-      expect(useWorkspaceStore.getState().licenses.length).toBe(initialLicCount + 1);
+      expect(screen.getAllByText(new RegExp(memberEmail, 'i')).length).toBeGreaterThan(0);
     });
     bizRender.unmount();
   });

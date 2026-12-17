@@ -6,6 +6,7 @@ import com.subtrack.common.enums.BillingFrequency;
 import com.subtrack.common.enums.SubscriptionStatus;
 import com.subtrack.common.exception.AppException;
 import com.subtrack.common.util.BillingDateUtil;
+import com.subtrack.discovery.service.DiscoveryService;
 import com.subtrack.subscription.dto.SubscriptionDtos.*;
 import com.subtrack.subscription.entity.Subscription;
 import com.subtrack.subscription.entity.SubscriptionPriceHistory;
@@ -80,6 +81,8 @@ public class SubscriptionService {
         s.setReminderEnabled(req.reminderEnabled());
         s.setReminderDaysBefore(req.reminderDaysBefore());
         s.setNotes(req.notes());
+        s.setLinkedEmail(normalizeEmail(req.linkedEmail()));
+        s.setLinkedPhone(DiscoveryService.normalizeMobileOrNull(req.linkedPhone()));
         s.setLogoColor(PALETTE[Math.abs(req.name().length()) % PALETTE.length]);
         s.setLogoBadge(makeBadge(req.name()));
         s.setCreatedAt(now);
@@ -124,6 +127,8 @@ public class SubscriptionService {
         s.setReminderEnabled(req.reminderEnabled());
         s.setReminderDaysBefore(req.reminderDaysBefore());
         s.setNotes(req.notes());
+        s.setLinkedEmail(normalizeEmail(req.linkedEmail()));
+        s.setLinkedPhone(DiscoveryService.normalizeMobileOrNull(req.linkedPhone()));
         s.setUpdatedAt(now);
         subscriptionRepository.save(s);
 
@@ -190,6 +195,11 @@ public class SubscriptionService {
         return name.trim().substring(0, Math.min(2, name.trim().length())).toUpperCase();
     }
 
+    private static String normalizeEmail(String email) {
+        if (email == null || email.isBlank()) return null;
+        return email.trim().toLowerCase(java.util.Locale.ROOT);
+    }
+
     private SubscriptionResponse toResponse(Subscription s, Map<UUID, Category> catById, List<PriceHistoryDto> history) {
         Category cat = catById.get(s.getCategoryId());
         String catSlug = cat != null ? cat.getSlug() : s.getCategoryId().toString();
@@ -198,6 +208,7 @@ public class SubscriptionService {
                 s.getAmount(), s.getCurrency(), s.getBillingFrequency(), s.getCustomIntervalDays(),
                 s.getStartDate(), s.getNextBillingDate(), s.getPaymentMethodLabel(), s.getStatus(),
                 s.isReminderEnabled(), s.getReminderDaysBefore(), s.getNotes(),
+                s.getLinkedEmail(), s.getLinkedPhone(),
                 s.getLogoColor(), s.getLogoBadge(), history, s.getCreatedAt(), s.getUpdatedAt()
         );
     }

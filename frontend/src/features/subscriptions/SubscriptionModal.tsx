@@ -42,6 +42,8 @@ export function SubscriptionModal({
       reminderEnabled: true,
       reminderDaysBefore: 3,
       notes: '',
+      linkedEmail: '',
+      linkedPhone: '',
     },
   });
 
@@ -63,6 +65,8 @@ export function SubscriptionModal({
         reminderEnabled: editing.reminderEnabled,
         reminderDaysBefore: editing.reminderDaysBefore,
         notes: editing.notes ?? '',
+        linkedEmail: editing.linkedEmail ?? '',
+        linkedPhone: editing.linkedPhone ?? '',
       });
     } else if (open) {
       form.reset({
@@ -81,6 +85,8 @@ export function SubscriptionModal({
         reminderEnabled: true,
         reminderDaysBefore: 3,
         notes: '',
+        linkedEmail: '',
+        linkedPhone: '',
       });
     }
   }, [editing, open, categories, referenceDate, form]);
@@ -310,6 +316,31 @@ export function SubscriptionModal({
               />
               <span className="text-xs text-[var(--text-secondary)]">days prior</span>
             </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
+              Linked Email (Optional)
+            </label>
+            <input
+              type="email"
+              placeholder="e.g. suyog2551@gmail.com"
+              {...form.register('linkedEmail')}
+              className="w-full rounded-xl border border-[var(--glass-border)] bg-[var(--input-bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent-primary)]"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
+              Linked Mobile Number (Optional)
+            </label>
+            <input
+              type="tel"
+              placeholder="e.g. +91 82758 53597"
+              {...form.register('linkedPhone')}
+              className="w-full rounded-xl border border-[var(--glass-border)] bg-[var(--input-bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent-primary)]"
+            />
           </div>
         </div>
 

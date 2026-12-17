@@ -36,9 +36,9 @@ class DiscoveryIntegrationTest {
         assertEquals("EMAIL", emailId.lookupType());
         assertEquals("suyog.test@gmail.com", emailId.lookupValue());
 
-        var mobileId = DiscoveryService.parseIdentifier("98765 43210");
+        var mobileId = DiscoveryService.parseIdentifier("8275853597");
         assertEquals("MOBILE", mobileId.lookupType());
-        assertEquals("+919876543210", mobileId.lookupValue());
+        assertEquals("+918275853597", mobileId.lookupValue());
 
         var intlId = DiscoveryService.parseIdentifier("+1 (415) 555-0199");
         assertEquals("MOBILE", intlId.lookupType());
@@ -48,86 +48,130 @@ class DiscoveryIntegrationTest {
     }
 
     @Test
-    void searchesByMobileAndEmailAndImportsIntoPersonalAndBusinessDashboards() throws Exception {
+    void returnsZeroForUnlinkedMobileAndOnlyFindsRealScannedOrLinkedSubscriptions() throws Exception {
         String regBody = """
                 {
-                  "fullName": "Neha Sharma",
-                  "email": "neha.discover@subtrack.io",
+                  "fullName": "Suyog Test",
+                  "email": "suyog.real@subtrack.io",
                   "password": "Password123",
-                  "accountType": "PERSONAL",
-                  "phoneNumber": "9876543210"
+                  "accountType": "BUSINESS",
+                  "organizationName": "NovaStack Pvt Ltd",
+                  "phoneNumber": "8275853597"
                 }
                 """;
         MvcResult regRes = mockMvc.perform(post("/api/v1/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(regBody))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.user.phoneNumber").value("9876543210"))
                 .andReturn();
 
         JsonNode regJson = objectMapper.readTree(regRes.getResponse().getContentAsString());
         String token = regJson.at("/data/accessToken").asText();
 
-        // 1. Search seeded mobile number (+919876543210)
-        MvcResult mobileSearch = mockMvc.perform(post("/api/v1/discovery/search")
-                        .header("Authorization", "Bearer " + token)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"query\":\"9876543210\",\"scope\":\"PERSONAL\"}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.lookupType").value("MOBILE"))
-                .andExpect(jsonPath("$.data.normalizedQuery").value("+919876543210"))
-                .andReturn();
-
-        JsonNode mobileNode = objectMapper.readTree(mobileSearch.getResponse().getContentAsString());
-        JsonNode results = mobileNode.at("/data/results");
-        assertTrue(results.size() >= 4);
-        String firstId = results.get(0).get("id").asText();
-        String firstServiceName = results.get(0).get("serviceName").asText();
-
-        // 2. Import into Personal "My Subscriptions"
-        mockMvc.perform(post("/api/v1/discovery/import")
-                        .header("Authorization", "Bearer " + token)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"discoveryIds\":[\"" + firstId + "\"],\"targetMode\":\"PERSONAL\"}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.importedCount").value(1))
-                .andExpect(jsonPath("$.data.importedSubscriptions[0].name").value(firstServiceName));
-
-        // 3. Re-search confirms item is now marked alreadyTrackedPersonal = true
+        // 1. Fresh account searching mobile returns ZERO fake subscriptions
         mockMvc.perform(post("/api/v1/discovery/search")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"query\":\"9876543210\",\"scope\":\"PERSONAL\"}"))
+                        .content("{\"query\":\"8275853597\",\"scope\":\"PERSONAL\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.alreadyTrackedCount").value(1));
+                .andExpect(jsonPath("$.data.matchedCount").value(0))
+                .andExpect(jsonPath("$.data.results.length()").value(0));
 
-        // 4. Verify subscription is live in /api/v1/subscriptions
-        mockMvc.perform(get("/api/v1/subscriptions")
-                        .header("Authorization", "Bearer " + token))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data[0].name").value(firstServiceName));
-
-        // 5. Search corporate email from Business dashboard & import as Business License (auto-provisions workspace)
-        MvcResult bizSearch = mockMvc.perform(post("/api/v1/discovery/search")
+        // 2. Scan real Jio ₹399 recharge alert -> extracts ONLY JioHotstar (never Spotify/YouTube!)
+        MvcResult jioScan = mockMvc.perform(post("/api/v1/discovery/scan-text")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"query\":\"founder@novapay.in\",\"scope\":\"BUSINESS\"}"))
+                        .content("{\"text\":\"Jio recharge Rs 399 successful with JioHotstar claimed\",\"linkedIdentifier\":\"8275853597\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.lookupType").value("EMAIL"))
+                .andExpect(jsonPath("$.data.items.length()").value(1))
+                .andExpect(jsonPath("$.data.items[0].provider").value("Reliance Jio / Hotstar"))
                 .andReturn();
 
-        JsonNode bizResults = objectMapper.readTree(bizSearch.getResponse().getContentAsString()).at("/data/results");
-        assertTrue(bizResults.size() >= 4);
-        String bizFirstId = bizResults.get(0).get("id").asText();
+        JsonNode jioItem = objectMapper.readTree(jioScan.getResponse().getContentAsString()).at("/data/items/0");
+
+        // Import JioHotstar linked specifically to mobile +918275853597
+        String importJioBody = objectMapper.writeValueAsString(java.util.Map.of(
+                "targetMode", "PERSONAL",
+                "items", java.util.List.of(java.util.Map.ofEntries(
+                        java.util.Map.entry("serviceName", jioItem.get("serviceName").asText()),
+                        java.util.Map.entry("provider", jioItem.get("provider").asText()),
+                        java.util.Map.entry("categoryId", jioItem.get("categoryId").asText()),
+                        java.util.Map.entry("capabilityGroup", jioItem.get("capabilityGroup").asText()),
+                        java.util.Map.entry("amount", 399.00),
+                        java.util.Map.entry("currency", "INR"),
+                        java.util.Map.entry("billingFrequency", "QUARTERLY"),
+                        java.util.Map.entry("paymentMethodLabel", "Jio Recharge"),
+                        java.util.Map.entry("status", "ACTIVE"),
+                        java.util.Map.entry("linkedPhone", "+918275853597"),
+                        java.util.Map.entry("notes", "Claimed on Jio Rs 399 recharge")
+                ))
+        ));
 
         mockMvc.perform(post("/api/v1/discovery/import")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"discoveryIds\":[\"" + bizFirstId + "\"],\"targetMode\":\"BUSINESS_LICENSE\"}"))
+                        .content(importJioBody))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.importedCount").value(1))
-                .andExpect(jsonPath("$.data.organizationId").isNotEmpty())
-                .andExpect(jsonPath("$.data.importedLicenses[0].softwareName").isNotEmpty());
+                .andExpect(jsonPath("$.data.importedCount").value(1));
+
+        // Import Google One + Canva Pro linked to email suyog.real@subtrack.io
+        String importMailBody = """
+                {
+                  "targetMode": "PERSONAL",
+                  "items": [
+                    {
+                      "serviceName": "Google One",
+                      "provider": "Google",
+                      "categoryId": "cat-cloud",
+                      "capabilityGroup": "CLOUD_STORAGE",
+                      "amount": 130.00,
+                      "currency": "INR",
+                      "billingFrequency": "MONTHLY",
+                      "status": "ACTIVE",
+                      "linkedEmail": "suyog.real@subtrack.io"
+                    },
+                    {
+                      "serviceName": "Canva Pro",
+                      "provider": "Canva",
+                      "categoryId": "cat-design",
+                      "capabilityGroup": "DESIGN_SUITE",
+                      "amount": 499.00,
+                      "currency": "INR",
+                      "billingFrequency": "MONTHLY",
+                      "status": "ACTIVE",
+                      "linkedEmail": "suyog.real@subtrack.io"
+                    }
+                  ]
+                }
+                """;
+        mockMvc.perform(post("/api/v1/discovery/import")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(importMailBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.importedCount").value(2));
+
+        // 3. Search mobile 8275853597 -> ONLY JioHotstar is returned!
+        mockMvc.perform(post("/api/v1/discovery/search")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"query\":\"8275853597\",\"scope\":\"PERSONAL\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.matchedCount").value(1))
+                .andExpect(jsonPath("$.data.results[0].provider").value("Reliance Jio / Hotstar"));
+
+        // 4. Search email suyog.real@subtrack.io -> ONLY Google One & Canva Pro are returned!
+        mockMvc.perform(post("/api/v1/discovery/search")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"query\":\"suyog.real@subtrack.io\",\"scope\":\"PERSONAL\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.matchedCount").value(2));
+
+        // 5. Verify subscriptions exist in /api/v1/subscriptions
+        mockMvc.perform(get("/api/v1/subscriptions")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(3));
     }
 }
-

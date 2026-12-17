@@ -14,6 +14,7 @@ import type {
   OrganizationMember,
   OrgRole,
   PaymentRecord,
+  ScanTextResponse,
   Subscription,
   VendorContract,
 } from '@/types/domain';
@@ -290,8 +291,36 @@ export const apiSearchDiscovery = (payload: {
     body: JSON.stringify(payload),
   });
 
+export const apiScanDiscoveryText = (payload: {
+  text: string;
+  linkedIdentifier?: string | null;
+  scope?: 'PERSONAL' | 'BUSINESS';
+}) =>
+  apiRequest<ScanTextResponse>('/discovery/scan-text', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+
 export const apiImportDiscoveredSubscriptions = (payload: {
-  discoveryIds: string[];
+  discoveryIds?: string[];
+  items?: Array<{
+    serviceName: string;
+    provider: string;
+    categoryId: string;
+    capabilityGroup: string;
+    amount: number;
+    currency: CurrencyCode;
+    billingFrequency: BillingFrequency;
+    customIntervalDays?: number | null;
+    nextBillingDate?: string;
+    status?: string;
+    paymentMethodLabel?: string;
+    sourceLabel?: string;
+    suggestedSeats?: number;
+    notes?: string;
+    linkedEmail?: string | null;
+    linkedPhone?: string | null;
+  }>;
   organizationId?: string | null;
   targetMode: 'PERSONAL' | 'BUSINESS_LICENSE';
 }) =>

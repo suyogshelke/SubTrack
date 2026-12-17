@@ -30,6 +30,9 @@ const KNOWN_CATALOG: Array<{
   categoryId: string;
   capabilityGroup: CapabilityGroup;
 }> = [
+  { pattern: /jio\s*hotstar|jiohotstar|hotstar/i, name: 'JioHotstar (Disney+ Hotstar)', provider: 'Reliance Jio / Hotstar', categoryId: 'cat-entertainment', capabilityGroup: 'VIDEO_STREAMING' },
+  { pattern: /jio\s*fiber|jio\s*postpaid|airtel/i, name: 'Telecom / Broadband Bundle', provider: 'Telecom Provider', categoryId: 'cat-entertainment', capabilityGroup: 'VIDEO_STREAMING' },
+  { pattern: /canva/i, name: 'Canva Pro', provider: 'Canva', categoryId: 'cat-design', capabilityGroup: 'DESIGN_SUITE' },
   { pattern: /netflix/i, name: 'Netflix', provider: 'Netflix', categoryId: 'cat-entertainment', capabilityGroup: 'VIDEO_STREAMING' },
   { pattern: /spotify/i, name: 'Spotify Premium', provider: 'Spotify', categoryId: 'cat-music', capabilityGroup: 'MUSIC_STREAMING' },
   { pattern: /google\s*\*?one|google storage/i, name: 'Google One', provider: 'Google', categoryId: 'cat-cloud', capabilityGroup: 'CLOUD_STORAGE' },
@@ -38,6 +41,9 @@ const KNOWN_CATALOG: Array<{
   { pattern: /adobe/i, name: 'Adobe Creative Cloud', provider: 'Adobe', categoryId: 'cat-design', capabilityGroup: 'DESIGN_SUITE' },
   { pattern: /figma/i, name: 'Figma Professional', provider: 'Figma', categoryId: 'cat-design', capabilityGroup: 'DESIGN_SUITE' },
   { pattern: /chatgpt|openai/i, name: 'ChatGPT Plus', provider: 'OpenAI', categoryId: 'cat-ai', capabilityGroup: 'AI_COPILOT' },
+  { pattern: /microsoft\s*365|office\s*365/i, name: 'Microsoft 365', provider: 'Microsoft', categoryId: 'cat-productivity', capabilityGroup: 'PRODUCTIVITY_SUITE' },
+  { pattern: /slack/i, name: 'Slack Business+', provider: 'Slack', categoryId: 'cat-productivity', capabilityGroup: 'TEAM_CHAT' },
+  { pattern: /zoom/i, name: 'Zoom Workplace', provider: 'Zoom', categoryId: 'cat-productivity', capabilityGroup: 'PRODUCTIVITY_SUITE' },
   { pattern: /notion/i, name: 'Notion Plus', provider: 'Notion', categoryId: 'cat-productivity', capabilityGroup: 'PRODUCTIVITY_SUITE' },
   { pattern: /amazon\s*prime/i, name: 'Amazon Prime', provider: 'Amazon', categoryId: 'cat-entertainment', capabilityGroup: 'VIDEO_STREAMING' },
 ];

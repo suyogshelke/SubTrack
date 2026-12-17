@@ -7,6 +7,9 @@ import java.util.List;
 import java.util.UUID;
 
 public interface DiscoveredSubscriptionRepository extends JpaRepository<DiscoveredSubscription, UUID> {
-    List<DiscoveredSubscription> findByLookupTypeAndLookupValueOrderByServiceNameAsc(String lookupType, String lookupValue);
+    List<DiscoveredSubscription> findByOwnerUserIdAndLookupTypeAndLookupValueOrderByServiceNameAsc(
+            UUID ownerUserId,
+            String lookupType,
+            String lookupValue
+    );
 }
-

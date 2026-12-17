@@ -17,6 +17,9 @@ public class DiscoveredSubscription {
     @Id
     private UUID id;
 
+    @Column(name = "owner_user_id")
+    private UUID ownerUserId;
+
     @Column(name = "lookup_type", nullable = false, length = 16)
     private String lookupType;
 
@@ -74,6 +77,8 @@ public class DiscoveredSubscription {
 
     public UUID getId() { return id; }
     public void setId(UUID id) { this.id = id; }
+    public UUID getOwnerUserId() { return ownerUserId; }
+    public void setOwnerUserId(UUID ownerUserId) { this.ownerUserId = ownerUserId; }
     public String getLookupType() { return lookupType; }
     public void setLookupType(String lookupType) { this.lookupType = lookupType; }
     public String getLookupValue() { return lookupValue; }
