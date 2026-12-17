@@ -225,3 +225,41 @@ export interface UserPreferences {
   displayCurrency: CurrencyCode;
 }
 
+export interface DiscoveredSubscriptionItem {
+  id: string;
+  serviceName: string;
+  provider: string;
+  categoryId: string;
+  capabilityGroup: CapabilityGroup;
+  amount: number;
+  currency: CurrencyCode;
+  billingFrequency: BillingFrequency;
+  nextBillingDate: string;
+  status: SubscriptionStatus;
+  paymentMethodLabel: string;
+  sourceLabel: string;
+  targetScope: 'PERSONAL' | 'BUSINESS';
+  suggestedSeats: number;
+  notes?: string;
+  alreadyTrackedPersonal: boolean;
+  alreadyTrackedBusiness: boolean;
+}
+
+export interface DiscoverySearchResponse {
+  normalizedQuery: string;
+  lookupType: 'EMAIL' | 'MOBILE';
+  matchedCount: number;
+  alreadyTrackedCount: number;
+  discoveryNote: string;
+  results: DiscoveredSubscriptionItem[];
+}
+
+export interface DiscoveryImportResponse {
+  importedCount: number;
+  skippedDuplicates: number;
+  organizationId: string | null;
+  organizationName: string | null;
+  importedSubscriptions: Subscription[];
+  importedLicenses: BusinessLicense[];
+}
+

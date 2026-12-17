@@ -17,6 +17,7 @@ import { TiltGlassCard } from '@/components/animations/TiltGlassCard';
 import { CategoryDonutChart } from '@/components/charts/CategoryDonutChart';
 import { HealthScoreGauge } from '@/components/charts/HealthScoreGauge';
 import { SpendingTrendChart } from '@/components/charts/SpendingTrendChart';
+import { SubscriptionDiscoveryBar } from '@/components/discovery/SubscriptionDiscoveryBar';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { GlassCard } from '@/components/ui/GlassCard';
@@ -86,6 +87,9 @@ export function PersonalDashboardPage() {
           </Button>
         </div>
       </div>
+
+      {/* Primary Discovery Lookup Bar */}
+      <SubscriptionDiscoveryBar mode="PERSONAL" />
 
       {/* Top 6 KPIs */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">

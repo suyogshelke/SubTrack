@@ -14,6 +14,7 @@ import {
   SEED_SUBSCRIPTIONS,
 } from '@/data/seedData';
 import { executeAiQuery } from '@/lib/aiAssistantEngine';
+import { searchLocalDiscovery } from '@/lib/discoveryEngine';
 import { getStoredTokens, hasRemoteBackend } from '@/services/api';
 import {
   apiAskAi,
@@ -34,6 +35,7 @@ import {
   apiGetPayments,
   apiGetSubscriptions,
   apiImportBatchSubscriptions,
+  apiImportDiscoveredSubscriptions,
   apiInviteMember,
   apiLogin,
   apiLogout,
@@ -41,6 +43,7 @@ import {
   apiMarkNotificationRead,
   apiPatchSubscriptionAction,
   apiRegister,
+  apiSearchDiscovery,
   apiUnassignSeat,
   apiUpdateContractApproval,
   apiUpdateSubscription,
@@ -55,6 +58,9 @@ import type {
   ContractApprovalStatus,
   CurrencyCode,
   Department,
+  DiscoveredSubscriptionItem,
+  DiscoveryImportResponse,
+  DiscoverySearchResponse,
   LicenseAssignment,
   OrganizationMember,
   OrgRole,
@@ -76,6 +82,7 @@ export interface AuthSession {
   authenticated: boolean;
   userName: string;
   userEmail: string;
+  userPhone?: string | null;
   planName: 'Free' | 'Personal Pro' | 'Business Starter' | 'Business Growth';
   organizationId: string | null;
   organizationName: string;
@@ -109,6 +116,7 @@ interface WorkspaceState {
     password: string;
     accountType: 'PERSONAL' | 'BUSINESS';
     organizationName?: string;
+    phoneNumber?: string;
   }) => Promise<void>;
   demoWithBackend: (env: WorkspaceEnvironment) => Promise<void>;
   hydrateFromBackend: () => Promise<void>;
@@ -124,6 +132,14 @@ interface WorkspaceState {
   importDiscoveredSubscriptions: (
     items: Array<Omit<Subscription, 'id' | 'logoColor' | 'logoBadge' | 'createdAt' | 'updatedAt'>>,
   ) => void;
+  searchDiscovery: (
+    query: string,
+    scope?: 'PERSONAL' | 'BUSINESS',
+  ) => Promise<DiscoverySearchResponse>;
+  importDiscoveryItems: (
+    items: DiscoveredSubscriptionItem[],
+    targetMode: 'PERSONAL' | 'BUSINESS_LICENSE',
+  ) => Promise<DiscoveryImportResponse>;
 
   markNotificationRead: (id: string) => void;
   markAllNotificationsRead: () => void;
@@ -180,6 +196,7 @@ function applyAuthResponse(
       authenticated: true,
       userName: res.user.fullName,
       userEmail: res.user.email,
+      userPhone: res.user.phoneNumber ?? null,
       organizationId: res.user.defaultOrganizationId,
       organizationName: res.user.defaultOrganizationName ?? s.session.organizationName,
       backendMode: true,
@@ -482,6 +499,165 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       title: `Imported ${created.length} recurring subscription(s)`,
       variant: 'success',
     });
+  },
+
+  searchDiscovery: async (query, scope) => {
+    const state = get();
+    const resolvedScope = scope ?? state.environment;
+    if (state.session.backendMode) {
+      return apiSearchDiscovery({
+        query,
+        scope: resolvedScope,
+        organizationId: state.session.organizationId,
+      });
+    }
+    return searchLocalDiscovery(query, resolvedScope, state.subscriptions, state.licenses);
+  },
+
+  importDiscoveryItems: async (items, targetMode) => {
+    const state = get();
+    if (state.session.backendMode) {
+      const res = await apiImportDiscoveredSubscriptions({
+        discoveryIds: items.map((i) => i.id),
+        organizationId: state.session.organizationId,
+        targetMode,
+      });
+
+      if (res.importedSubscriptions.length > 0) {
+        set((s) => ({
+          subscriptions: [...res.importedSubscriptions, ...s.subscriptions],
+        }));
+      }
+      if (res.importedLicenses.length > 0 || res.organizationId) {
+        set((s) => ({
+          licenses: [...res.importedLicenses, ...s.licenses],
+          session: res.organizationId
+            ? {
+                ...s.session,
+                organizationId: res.organizationId,
+                organizationName: res.organizationName ?? s.session.organizationName,
+              }
+            : s.session,
+        }));
+        void get().hydrateFromBackend();
+      }
+      get().pushToast({
+        title:
+          res.importedCount > 0
+            ? `Added ${res.importedCount} ${targetMode === 'BUSINESS_LICENSE' ? 'license(s)' : 'subscription(s)'}`
+            : 'Already tracked on your dashboard',
+        description:
+          res.skippedDuplicates > 0
+            ? `${res.skippedDuplicates} duplicate(s) skipped`
+            : 'Saved to PostgreSQL',
+        variant: res.importedCount > 0 ? 'success' : 'info',
+      });
+      return res;
+    }
+
+    if (targetMode === 'BUSINESS_LICENSE') {
+      const existingNames = new Set(state.licenses.map((l) => l.softwareName.trim().toLowerCase()));
+      const deptId = state.departments[0]?.id ?? 'dept-eng';
+      const createdLics: BusinessLicense[] = [];
+      let skipped = 0;
+      for (const item of items) {
+        if (existingNames.has(item.serviceName.trim().toLowerCase())) {
+          skipped++;
+          continue;
+        }
+        existingNames.add(item.serviceName.trim().toLowerCase());
+        const cycle =
+          item.billingFrequency === 'YEARLY' || item.billingFrequency === 'QUARTERLY'
+            ? item.billingFrequency
+            : 'MONTHLY';
+        const { logoColor } = makeBadge(item.serviceName);
+        createdLics.push({
+          id: `lic-${crypto.randomUUID().slice(0, 6)}`,
+          organizationId: state.session.organizationId ?? 'org-acme',
+          departmentId: deptId,
+          softwareName: item.serviceName,
+          vendorName: item.provider,
+          licenseType: 'PER_SEAT',
+          totalLicenses: Math.max(1, item.suggestedSeats),
+          usedLicenses: 0,
+          costPerLicense: item.amount,
+          currency: item.currency,
+          billingCycle: cycle,
+          renewalDate: item.nextBillingDate,
+          status: 'ACTIVE',
+          logoColor,
+        });
+      }
+      if (createdLics.length > 0) {
+        set((s) => ({ licenses: [...createdLics, ...s.licenses] }));
+      }
+      get().pushToast({
+        title: `Added ${createdLics.length} SaaS license pool(s)`,
+        variant: createdLics.length > 0 ? 'success' : 'info',
+      });
+      return {
+        importedCount: createdLics.length,
+        skippedDuplicates: skipped,
+        organizationId: state.session.organizationId ?? 'org-acme',
+        organizationName: state.session.organizationName,
+        importedSubscriptions: [],
+        importedLicenses: createdLics,
+      };
+    }
+
+    const existingSubNames = new Set(
+      state.subscriptions
+        .filter((s) => s.status !== 'CANCELLED')
+        .map((s) => s.name.trim().toLowerCase()),
+    );
+    const now = new Date().toISOString();
+    const createdSubs: Subscription[] = [];
+    let skipped = 0;
+    for (const item of items) {
+      if (existingSubNames.has(item.serviceName.trim().toLowerCase())) {
+        skipped++;
+        continue;
+      }
+      existingSubNames.add(item.serviceName.trim().toLowerCase());
+      createdSubs.push({
+        id: `sub-${crypto.randomUUID().slice(0, 8)}`,
+        name: item.serviceName,
+        provider: item.provider,
+        categoryId: item.categoryId,
+        capabilityGroup: item.capabilityGroup,
+        amount: item.amount,
+        currency: item.currency,
+        billingFrequency: item.billingFrequency,
+        startDate: state.referenceDate,
+        nextBillingDate: item.nextBillingDate,
+        paymentMethodLabel: item.paymentMethodLabel,
+        status: item.status,
+        reminderEnabled: true,
+        reminderDaysBefore: 3,
+        notes: item.notes,
+        ...makeBadge(item.serviceName),
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+    if (createdSubs.length > 0) {
+      set((s) => ({ subscriptions: [...createdSubs, ...s.subscriptions] }));
+    }
+    get().pushToast({
+      title:
+        createdSubs.length > 0
+          ? `Added ${createdSubs.length} subscription(s) to My Subscriptions`
+          : 'Already tracked in My Subscriptions',
+      variant: createdSubs.length > 0 ? 'success' : 'info',
+    });
+    return {
+      importedCount: createdSubs.length,
+      skippedDuplicates: skipped,
+      organizationId: null,
+      organizationName: null,
+      importedSubscriptions: createdSubs,
+      importedLicenses: [],
+    };
   },
 
   markNotificationRead: (id) => {

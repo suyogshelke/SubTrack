@@ -8,6 +8,8 @@ import type {
   ContractApprovalStatus,
   CurrencyCode,
   Department,
+  DiscoveryImportResponse,
+  DiscoverySearchResponse,
   LicenseAssignment,
   OrganizationMember,
   OrgRole,
@@ -24,6 +26,7 @@ export interface AuthResponsePayload {
     id: string;
     fullName: string;
     email: string;
+    phoneNumber?: string | null;
     defaultCurrency: CurrencyCode;
     defaultOrganizationId: string | null;
     defaultOrganizationName: string | null;
@@ -36,6 +39,7 @@ export async function apiRegister(body: {
   password: string;
   accountType: 'PERSONAL' | 'BUSINESS';
   organizationName?: string;
+  phoneNumber?: string;
 }) {
   const res = await apiRequest<AuthResponsePayload>('/auth/register', {
     method: 'POST',
@@ -265,4 +269,24 @@ export const apiSealRealtimeSubscriptions = () =>
 
 export const apiSealRealtimeNotifications = () =>
   apiRequest<SealedLiveQueryDto>('/realtime/notifications/live', { method: 'POST' });
+
+export const apiSearchDiscovery = (payload: {
+  query: string;
+  scope?: 'PERSONAL' | 'BUSINESS';
+  organizationId?: string | null;
+}) =>
+  apiRequest<DiscoverySearchResponse>('/discovery/search', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+
+export const apiImportDiscoveredSubscriptions = (payload: {
+  discoveryIds: string[];
+  organizationId?: string | null;
+  targetMode: 'PERSONAL' | 'BUSINESS_LICENSE';
+}) =>
+  apiRequest<DiscoveryImportResponse>('/discovery/import', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
 

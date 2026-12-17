@@ -77,6 +77,9 @@ public class AuthService {
         user.setId(UUID.randomUUID());
         user.setFullName(req.fullName().trim());
         user.setEmail(req.email().trim().toLowerCase());
+        if (req.phoneNumber() != null && !req.phoneNumber().isBlank()) {
+            user.setPhoneNumber(req.phoneNumber().trim());
+        }
         user.setPasswordHash(passwordEncoder.encode(req.password()));
         user.setDefaultCurrency(CurrencyCode.INR);
         user.setCreatedAt(now);
@@ -207,6 +210,7 @@ public class AuthService {
                 user.getId(),
                 user.getFullName(),
                 user.getEmail(),
+                user.getPhoneNumber(),
                 user.getDefaultCurrency(),
                 orgId,
                 orgName

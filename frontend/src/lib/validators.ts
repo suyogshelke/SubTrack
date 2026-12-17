@@ -8,6 +8,14 @@ export const loginSchema = z.object({
 export const signupSchema = z.object({
   fullName: z.string().min(2, 'Full name is required'),
   email: z.string().email('Enter a valid email address'),
+  phoneNumber: z
+    .string()
+    .trim()
+    .optional()
+    .refine(
+      (v) => !v || v.replace(/[\s\-().+]/g, '').length >= 7,
+      'Enter at least 7 digits for mobile number',
+    ),
   password: z
     .string()
     .min(8, 'Use at least 8 characters')

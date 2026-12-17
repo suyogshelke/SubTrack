@@ -36,6 +36,7 @@ export function AuthPage({ initialMode = 'login' }: { initialMode?: AuthMode }) 
     defaultValues: {
       fullName: '',
       email: '',
+      phoneNumber: '',
       password: '',
       accountType: 'PERSONAL',
       organizationName: '',
@@ -242,6 +243,23 @@ export function AuthPage({ initialMode = 'login' }: { initialMode?: AuthMode }) 
                 {signupForm.formState.errors.email && (
                   <p className="mt-1 text-xs text-[var(--color-danger)]">
                     {signupForm.formState.errors.email.message}
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
+                  Mobile number <span className="text-[var(--text-muted)]">(optional)</span>
+                </label>
+                <input
+                  type="tel"
+                  placeholder="+91 98765 43210"
+                  {...signupForm.register('phoneNumber')}
+                  className="w-full rounded-xl border border-[var(--glass-border)] bg-[var(--input-bg)] px-3.5 py-2.5 text-sm outline-none focus:border-[var(--accent-primary)]"
+                />
+                {signupForm.formState.errors.phoneNumber && (
+                  <p className="mt-1 text-xs text-[var(--color-danger)]">
+                    {signupForm.formState.errors.phoneNumber.message}
                   </p>
                 )}
               </div>

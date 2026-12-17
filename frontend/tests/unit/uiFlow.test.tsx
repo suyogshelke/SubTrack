@@ -17,6 +17,7 @@ import { InfoPage } from '@/features/legal/InfoPages';
 import { ReportsPage } from '@/features/reports/ReportsPage';
 import { SettingsPage } from '@/features/settings/SettingsPage';
 import { SubscriptionsPage } from '@/features/subscriptions/SubscriptionsPage';
+import { useWorkspaceStore } from '@/store/workspaceStore';
 
 describe('SubTrack All Prototype Screens', () => {
   it('renders Landing Page hero and SaaS pricing tiers', () => {
@@ -120,5 +121,62 @@ describe('SubTrack All Prototype Screens', () => {
     await waitFor(() => {
       expect(screen.getAllByText(/Subscriptions & Payments/i).length).toBeGreaterThan(0);
     });
+  });
+
+  it('discovers subscriptions by mobile number and email on Personal and Business dashboards', async () => {
+    const initialSubCount = useWorkspaceStore.getState().subscriptions.length;
+
+    const { unmount } = render(
+      <MemoryRouter>
+        <PersonalDashboardPage />
+      </MemoryRouter>,
+    );
+
+    const searchInput = screen.getByRole('textbox', {
+      name: /Search subscriptions by email ID or mobile number/i,
+    });
+    fireEvent.change(searchInput, { target: { value: '9876543210' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Search Subscriptions$/i }));
+
+    await waitFor(() => {
+      expect(screen.getAllByText(/\+919876543210/i).length).toBeGreaterThan(0);
+    });
+
+    const addButtons = screen.getAllByRole('button', { name: /^Add to My Subscriptions$/i });
+    expect(addButtons.length).toBeGreaterThan(0);
+    fireEvent.click(addButtons[0]);
+
+    await waitFor(() => {
+      expect(useWorkspaceStore.getState().subscriptions.length).toBe(initialSubCount + 1);
+    });
+    unmount();
+
+    const initialLicCount = useWorkspaceStore.getState().licenses.length;
+    const bizRender = render(
+      <MemoryRouter>
+        <BusinessDashboardPage />
+      </MemoryRouter>,
+    );
+
+    const bizInput = screen.getByRole('textbox', {
+      name: /Search subscriptions by email ID or mobile number/i,
+    });
+    fireEvent.change(bizInput, { target: { value: 'founder@novapay.in' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Search Subscriptions$/i }));
+
+    await waitFor(() => {
+      expect(screen.getAllByText(/founder@novapay\.in/i).length).toBeGreaterThan(0);
+    });
+
+    const bizAddButtons = screen.getAllByRole('button', { name: /^Add to My Subscriptions$/i });
+    expect(bizAddButtons.length).toBeGreaterThan(0);
+
+    const orgLicButtons = screen.getAllByRole('button', { name: /\+ Org License/i });
+    expect(orgLicButtons.length).toBeGreaterThan(0);
+    fireEvent.click(orgLicButtons[0]);
+    await waitFor(() => {
+      expect(useWorkspaceStore.getState().licenses.length).toBe(initialLicCount + 1);
+    });
+    bizRender.unmount();
   });
 });

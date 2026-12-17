@@ -15,8 +15,13 @@ public final class AuthDtos {
             @NotBlank @Email String email,
             @NotBlank @Size(min = 8, max = 100) String password,
             String accountType,
-            String organizationName
-    ) {}
+            String organizationName,
+            @Size(max = 32) String phoneNumber
+    ) {
+        public RegisterRequest(String fullName, String email, String password, String accountType, String organizationName) {
+            this(fullName, email, password, accountType, organizationName, null);
+        }
+    }
 
     public record LoginRequest(
             @NotBlank @Email String email,
@@ -29,10 +34,22 @@ public final class AuthDtos {
             UUID id,
             String fullName,
             String email,
+            String phoneNumber,
             CurrencyCode defaultCurrency,
             UUID defaultOrganizationId,
             String defaultOrganizationName
-    ) {}
+    ) {
+        public UserProfileDto(
+                UUID id,
+                String fullName,
+                String email,
+                CurrencyCode defaultCurrency,
+                UUID defaultOrganizationId,
+                String defaultOrganizationName
+        ) {
+            this(id, fullName, email, null, defaultCurrency, defaultOrganizationId, defaultOrganizationName);
+        }
+    }
 
     public record AuthTokenResponse(
             String accessToken,

@@ -12,6 +12,7 @@ import {
 import { AnimatedNumber } from '@/components/animations/AnimatedNumber';
 import { TiltGlassCard } from '@/components/animations/TiltGlassCard';
 import { DepartmentSpendChart } from '@/components/charts/DepartmentSpendChart';
+import { SubscriptionDiscoveryBar } from '@/components/discovery/SubscriptionDiscoveryBar';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { GlassCard } from '@/components/ui/GlassCard';
@@ -70,6 +71,9 @@ export function BusinessDashboardPage() {
           </Link>
         </div>
       </div>
+
+      {/* Primary Discovery Lookup Bar */}
+      <SubscriptionDiscoveryBar mode="BUSINESS" />
 
       {/* KPI Row */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
