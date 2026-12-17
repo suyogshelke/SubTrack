@@ -28,7 +28,7 @@ public class UserPreference {
     private boolean sidebarCollapsed = false;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "display_currency", nullable = false, columnDefinition = "CHAR(3)")
+    @Column(name = "display_currency", nullable = false, length = 3)
     private CurrencyCode displayCurrency = CurrencyCode.INR;
 
     @Column(name = "updated_at", nullable = false)

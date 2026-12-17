@@ -1,4 +1,4 @@
-import { apiRequest, setStoredTokens } from './api';
+import { API_BASE_URL, apiRequest, getStoredTokens, setStoredTokens } from './api';
 import type {
   AuditLogEntry,
   BillingFrequency,
@@ -200,4 +200,49 @@ export const apiAskAi = (prompt: string, currency: CurrencyCode, organizationId?
     method: 'POST',
     body: JSON.stringify({ prompt, currency, organizationId: organizationId || undefined }),
   });
+
+export interface StoredObjectItem {
+  key: string;
+  fileName: string;
+  sizeBytes: number;
+  lastModified: string;
+  presignedUrl: string;
+}
+
+export const apiListStorageUploads = () => apiRequest<StoredObjectItem[]>('/storage/uploads');
+
+export async function apiUploadToNeonStorage(file: File): Promise<StoredObjectItem> {
+  if (!API_BASE_URL) {
+    throw new Error('VITE_API_URL is not configured');
+  }
+  const tokens = getStoredTokens();
+  const form = new FormData();
+  form.append('file', file);
+  const res = await fetch(`${API_BASE_URL}/storage/uploads`, {
+    method: 'POST',
+    headers: tokens?.accessToken ? { Authorization: `Bearer ${tokens.accessToken}` } : {},
+    body: form,
+  });
+  const payload = (await res.json()) as {
+    success: boolean;
+    data: StoredObjectItem;
+    error?: { message: string };
+  };
+  if (!res.ok || payload.success === false) {
+    throw new Error(payload.error?.message || `Upload failed (${res.status})`);
+  }
+  return payload.data;
+}
+
+export interface SealedLiveQueryDto {
+  capability: string;
+  queryFingerprint: string;
+  expiresAt: number;
+}
+
+export const apiSealRealtimeSubscriptions = () =>
+  apiRequest<SealedLiveQueryDto>('/realtime/subscriptions/live', { method: 'POST' });
+
+export const apiSealRealtimeNotifications = () =>
+  apiRequest<SealedLiveQueryDto>('/realtime/notifications/live', { method: 'POST' });
 

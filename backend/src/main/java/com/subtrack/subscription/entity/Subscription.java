@@ -37,7 +37,7 @@ public class Subscription {
     private BigDecimal amount;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, columnDefinition = "CHAR(3)")
+    @Column(nullable = false, length = 3)
     private CurrencyCode currency = CurrencyCode.INR;
 
     @Enumerated(EnumType.STRING)

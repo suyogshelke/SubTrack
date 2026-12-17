@@ -23,7 +23,7 @@ public class Department {
     private BigDecimal monthlyBudget = BigDecimal.ZERO;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, columnDefinition = "CHAR(3)")
+    @Column(nullable = false, length = 3)
     private CurrencyCode currency = CurrencyCode.INR;
 
     @Column(name = "created_at", nullable = false)

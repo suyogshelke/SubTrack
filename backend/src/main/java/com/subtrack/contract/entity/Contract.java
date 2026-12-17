@@ -37,7 +37,7 @@ public class Contract {
     private BigDecimal previousContractValue = BigDecimal.ZERO;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, columnDefinition = "CHAR(3)")
+    @Column(nullable = false, length = 3)
     private CurrencyCode currency = CurrencyCode.INR;
 
     @Column(name = "start_date", nullable = false)

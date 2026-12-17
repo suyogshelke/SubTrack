@@ -27,6 +27,7 @@ import {
 import { useThemeStore, CURRENCY_SELECTOR_LIST } from './navHelpers';
 import { useWorkspaceStore } from '@/store/workspaceStore';
 import { Badge } from '@/components/ui/Badge';
+import { NeonRealtimeBadge } from '@/components/realtime/NeonRealtimeBadge';
 import { cn } from '@/lib/utils';
 import type { CurrencyCode, WorkspaceEnvironment } from '@/types/domain';
 
@@ -255,6 +256,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             </div>
 
             <div className="flex items-center gap-2 sm:gap-3">
+              <NeonRealtimeBadge />
               {/* Quick Environment Toggle on Mobile/Header */}
               <button
                 type="button"

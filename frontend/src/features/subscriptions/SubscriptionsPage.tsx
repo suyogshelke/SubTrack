@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  Cloud,
   Edit3,
   FileSpreadsheet,
   Pause,
@@ -22,6 +23,7 @@ import {
 import { useThemeStore } from '@/store/themeStore';
 import { useWorkspaceStore } from '@/store/workspaceStore';
 import type { Subscription, SubscriptionStatus } from '@/types/domain';
+import { CloudVaultModal } from './CloudVaultModal';
 import { CsvImportModal } from './CsvImportModal';
 import { SubscriptionModal } from './SubscriptionModal';
 
@@ -50,6 +52,7 @@ export function SubscriptionsPage() {
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [modalOpen, setModalOpen] = useState(false);
   const [csvOpen, setCsvOpen] = useState(false);
+  const [vaultOpen, setVaultOpen] = useState(false);
   const [editing, setEditing] = useState<Subscription | null>(null);
 
   const catMap = new Map(categories.map((c) => [c.id, c]));
@@ -81,6 +84,10 @@ export function SubscriptionsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <Button variant="secondary" size="sm" onClick={() => setVaultOpen(true)}>
+            <Cloud className="h-4 w-4 text-[var(--accent-primary)]" />
+            Cloud Vault
+          </Button>
           <Button variant="secondary" size="sm" onClick={() => setCsvOpen(true)}>
             <FileSpreadsheet className="h-4 w-4 text-[var(--accent-secondary)]" />
             Import CSV
@@ -347,6 +354,7 @@ export function SubscriptionsPage() {
         editing={editing}
       />
       <CsvImportModal open={csvOpen} onClose={() => setCsvOpen(false)} />
+      <CloudVaultModal open={vaultOpen} onClose={() => setVaultOpen(false)} />
     </div>
   );
 }

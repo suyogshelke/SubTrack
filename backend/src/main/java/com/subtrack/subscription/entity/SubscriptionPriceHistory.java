@@ -23,7 +23,7 @@ public class SubscriptionPriceHistory {
     private BigDecimal newAmount;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, columnDefinition = "CHAR(3)")
+    @Column(nullable = false, length = 3)
     private CurrencyCode currency;
 
     @Column(name = "changed_at", nullable = false)

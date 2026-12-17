@@ -32,7 +32,7 @@ public class Organization {
     private String subscriptionPlan = "Business Growth";
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "default_currency", nullable = false, columnDefinition = "CHAR(3)")
+    @Column(name = "default_currency", nullable = false, length = 3)
     private CurrencyCode defaultCurrency = CurrencyCode.INR;
 
     @Column(name = "annual_saas_budget", nullable = false, precision = 19, scale = 4)

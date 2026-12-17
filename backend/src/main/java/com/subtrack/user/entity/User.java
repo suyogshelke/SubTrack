@@ -26,7 +26,7 @@ public class User {
     private String accountStatus = "ACTIVE";
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "default_currency", nullable = false, columnDefinition = "CHAR(3)")
+    @Column(name = "default_currency", nullable = false, length = 3)
     private CurrencyCode defaultCurrency = CurrencyCode.INR;
 
     @Column(name = "created_at", nullable = false)
