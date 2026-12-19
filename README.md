@@ -2,46 +2,62 @@
 
 > Universal Subscription & Spending Intelligence Platform for **Individuals** and **Organizations**.
 
-SubTrack combines personal recurring expense tracking, renewal forecasting, duplicate & price-increase intelligence, and a tool-backed AI financial assistant with full multi-tenant **Business SaaS License, Employee, Department, Vendor & Contract Management**.
+SubTrack combines personal recurring expense tracking, renewal forecasting, duplicate & price-increase intelligence, real account/SMS/receipt discovery, and a tool-backed AI financial assistant with full multi-tenant **Business SaaS License, Employee, Department, Vendor & Contract Management**.
 
-## Current Milestone: Stage 1 + Clickable Prototype
+## Live Deployment
 
-This repository currently contains:
-1. **Complete Product & Engineering Documentation (`documentation/`)**
-   - `01-product-requirements.md` — PRD, functional & non-functional requirements, SaaS pricing tiers
-   - `02-user-personas.md` — Personal and Business customer personas
-   - `03-feature-specification.md` — Full specification for all 15 Personal + 13 Business modules
-   - `04-user-journeys.md` — End-to-end workflows for individuals and enterprise teams
-   - `05-system-architecture.md` — Modular monolith backend (Java 21 + Spring Boot) & feature-based frontend architecture
-   - `06-database-design.md` — Normalized PostgreSQL ER diagram (`UUID`, `NUMERIC(19,4)` / `BigDecimal`, ISO 4217, UTC), Flyway plan, tenant isolation
-   - `07-api-documentation.md` — Versioned `/api/v1/` REST contract, RBAC, standardized response & error schemas
-   - `08-ui-ux-guidelines.md` — Dark-first `#090B14` glassmorphism design system, typography, motion, 3D WebGL rules, light mode
-   - `09-testing-strategy.md` — JUnit 5, Mockito, Testcontainers, Vitest, RTL, Playwright, k6, OWASP ZAP strategy
-   - `10-deployment-guide.md` — 14-milestone roadmap, Docker Compose, GitHub Actions CI/CD, Prometheus/Grafana monitoring
-2. **Interactive Clickable React + TypeScript Prototype (`frontend/`)**
-   - Landing page with interactive Three.js / React Three Fiber 3D Subscription Orb & floating service cards
-   - Dark-first glassmorphic design system + Warm Light theme + live Accent Color, Density, and Animation Intensity customization
-   - Full Personal & Business SaaS environments with INR (`₹`) default + ISO 4217 currency conversion
-   - Interactive CRUD, CSV transaction import discovery, `.ics` calendar export, license assignment/reclamation, renewal approvals, audit trail, and deterministic tool-backed AI Financial Assistant
+| Layer | Platform | Live URL / Endpoint | Notes |
+| :--- | :--- | :--- | :--- |
+| **Web App (Frontend)** | Cloudflare Workers | **https://subtrack.suyogshelke0004.workers.dev** | Deployed via [wrangler.jsonc](frontend/wrangler.jsonc) |
+| **REST API (Backend)** | Render (Docker Free Tier) | https://subtrack-gu0s.onrender.com | Free tier sleeps after ~15 min inactivity (~50s cold start) |
+| **API Health Check** | Spring Boot Actuator | https://subtrack-gu0s.onrender.com/actuator/health | Returns `{"status":"UP"}` when awake |
+| **Database & Realtime** | Neon | Managed PostgreSQL + Neon Storage + Realtime | Configured via [neon.ts](neon.ts) and Flyway migrations |
+
+## Architecture & Tech Stack
+
+- **Frontend (`frontend/`)**: React, TypeScript, Vite, Tailwind CSS, Motion, Three.js / React Three Fiber (`SubscriptionOrb`), Recharts, Zustand, Lucide icons, `.ics` calendar export, and CSV statement import.
+- **Backend (`backend/`)**: Java 21, Spring Boot 3.4, Spring Security + JWT, Spring Data JPA / Hibernate, PostgreSQL (`BigDecimal` / `NUMERIC(19,4)` money safety, ISO 4217 currencies, UTC timestamps), Flyway migrations, Spring Scheduler, and Gemini AI integration.
+- **Cloud & Deployment**: Cloudflare Workers (`frontend/`), Render Docker web service (`render.yaml`, `backend/Dockerfile`), and Neon PostgreSQL + Object Storage + Realtime.
+
+## Implemented Capabilities
+
+1. **Personal Subscription Management**
+   - Dark-first `#090B14` glassmorphic design system + Warm Light theme with live Accent Color, Density, and Animation Intensity controls
+   - INR (`₹`) default with multi-currency conversion, billing cycle normalization (weekly/monthly/quarterly/yearly/custom), renewal calendar & `.ics` export
+   - Real-only subscription discovery (linked account lookup + Jio/telecom SMS, email receipt & bank CSV scanner) and deterministic/Gemini tool-backed AI Financial Assistant
+2. **Business SaaS Management**
+   - Multi-tenant organization workspace, departments, employee seat assignments, license utilization tracking, vendor & contract renewal approvals, and audit logs
+3. **Architecture & Specification Docs (`documentation/`)**
+   - Full product requirements, personas, feature specifications, system architecture, PostgreSQL ER design, REST API contract, UI/UX guidelines, testing strategy, and deployment guide (`01` through `10`)
 
 ## Repository Layout
 
 ```text
 SUBTRACK/
-├── frontend/               # React + TypeScript + Vite clickable SaaS prototype
-├── documentation/          # Complete architecture, PRD, ER, API, UI/UX, QA & DevOps specs
-├── .env.example            # Documented environment variable contract (no secrets)
-├── .gitignore
+├── frontend/               # React + TypeScript + Vite web app & Cloudflare Worker config
+├── backend/                # Java 21 + Spring Boot modular monolith + Flyway migrations
+├── database/               # Local PostgreSQL Docker Compose setup (docker-compose.yml)
+├── documentation/          # PRD, architecture, ER diagram, API, UI/UX, QA & DevOps docs
+├── neon.ts                 # Neon infrastructure definition (Postgres, Storage, Realtime)
+├── render.yaml             # Render Docker web service blueprint
+├── .env.example            # Documented environment variable template (no secrets)
 └── README.md
 ```
 
-*(Java 21 + Spring Boot backend, Flyway migrations, infrastructure Dockerfiles, and CI workflows will be scaffolded in Stage 3 after milestone review.)*
+## Running Locally
 
-## Running the Frontend Prototype
-
+### Frontend
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
+
+### Backend
+```bash
+cd backend
+./mvnw spring-boot:run        # Linux / macOS
+# .\mvnw.cmd spring-boot:run  # Windows PowerShell
+```
+
 
